@@ -587,7 +587,7 @@ def _tile_exclusion(glo, ghi):
 
 
 PRE_GROUPS = [("npc", "li_npc"), ("nuc", "li_nuc"), ("poly", "li_ribo"), ("act", "li_actin"), ("tpm", "li_tpm"), ("mt", None), ("pat", None), ("atp", "li_atp"), ("eis", None), ("cvt", None), ("pol2", "li_pol2"), ("nvj", "li_nvj"), ("rvs", "li_rvs"), ("coat", None), ("mcc", None), ("kt", None), ("mcm", "li_mcm"), ("orc", "li_orc"), ("tf", None), ("rnp", None), ("kto", None), ("spb", None), ("lm", None), ("kap", None),
-              ("rpol", "li_rpol"), ("r90", "li_r90"), ("rnuc", "li_nuc")]       # rDNA: Pol I, 90S on transcripts, nucleosomes
+              ("rpol", "li_rpol"), ("r90", "li_r90"), ("rnuc", "li_nuc"), ("ring", None)]       # rDNA: Pol I, 90S on transcripts, nucleosomes
 
 
 def pre_instances(pre):
@@ -613,7 +613,10 @@ EXCL_TYPES = ("ribosome_80S", "preribo_40S", "preribo_60S_cytoplasm")
 def exclusion_zones(cell):
     """(m, 4) spheres (centre, radius) of the ribosome exclusion zones of all endocytic sites"""
     out = []
-    for p0, u, depth in cell.endocytic_sites():
+    act = cell.d.get("endo_actin")             # sites at stages of the cycle: a zone only where actin has grown
+    for k, (p0, u, depth) in enumerate(cell.endocytic_sites()):
+        if act is not None and act[k] < 100:
+            continue
         p0 = np.asarray(p0, float); u = np.asarray(u, float)
         for s_ in np.arange(0.0, depth + EXCL_BEYOND - EXCL_R + 1e-6, EXCL_STEP):
             out.append([*(p0 - u * s_), EXCL_R])
@@ -633,7 +636,7 @@ def setup_shared(cell, lp, counts, tiles, pre, halo, partners=None, prm=None):
     gt, gp, gq = pre_instances(pre)
     _S["glob"] = (gt, gp, gq)
     # pre-placed RNA beads (polysome linkers, full-length mRNA threads) as packing obstacles, bucketed by tile
-    pb = [pre[k].astype(np.float32) for k in ("poly_link", "mrna_pts", "fg_pts", "rdna_pts", "prerrna_pts", "mtdna_pts", "pol2dna_pts", "pol2rna_pts") if k in pre and len(pre[k])]
+    pb = [pre[k].astype(np.float32) for k in ("poly_link", "mrna_pts", "fg_pts", "rdna_pts", "prerrna_pts", "mtdna_pts", "pol2dna_pts", "pol2rna_pts", "nascent_pts") if k in pre and len(pre[k])]
     pb = np.concatenate(pb) if pb else np.zeros((0, 3), np.float32)
     key = np.floor(pb / t3.TILE).astype(np.int64)
     order = np.lexsort((key[:, 2], key[:, 1], key[:, 0])); pb = pb[order]; key = key[order]

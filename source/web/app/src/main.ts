@@ -291,7 +291,7 @@ async function worldAtPixel(x: number, y: number): Promise<V3 | null> {
   return add(cam.eye, scale(ray, zv / dot(ray, cam.fwd)));
 }
 function srcLabel(t: Library['types'][number]) {
-  return t.src === 'PDB' ? 'PDB ' + t.pdb : t.src === 'AF-multimer' ? 'AlphaFold complex' : t.src === 'pred' ? 'Boltz-2 prediction' : 'AlphaFold';
+  return t.src === 'PDB' ? 'PDB ' + t.pdb : t.src === 'AF-multimer' ? 'AlphaFold complex' : t.src === 'pred' ? 'Boltz-2 prediction' : t.src === 'conjugate' ? 'Boltz-2 + K48 di-Ub template' : t.src === 'homolog' ? 'AlphaFold monomers on homolog ' + t.pdb : 'AlphaFold';
 }
 // predicted in-vivo diffusion per species (library/diffusion.json, MODEL.md 14.5); absent in older builds
 let diffPred: Record<string, [number, string]> = {};
@@ -397,7 +397,7 @@ function genomeContext(c: number, bp: number): { text: string; gene: any } {
 /** identity of a picked mRNA/DNA chain or chromatin instance: { title?, line, rows, gene? }; null while loading, undefined if none */
 function annotOf(d: any): any {
   let ti = -1, rec: number[] | undefined, what = '';
-  if (d.kind === 'free' && (d.fk === 0 || d.fk === 1)) {
+  if (d.kind === 'free' && (d.fk === 0 || d.fk === 1 || d.fk === 5)) {
     const t = T.tileBySlot(d.slot); if (!t) return undefined;
     ti = t.idx;
   } else if (d.kind === 'inst' && d.info?.t) {
@@ -450,6 +450,13 @@ function annotOf(d: any): any {
     const t = ['', 'rDNA repeat (chr XII), an inactive copy on nucleosomes', 'rDNA repeat (chr XII), a 35S rRNA gene transcribed by Pol I', '', 'mitochondrial DNA (in a nucleoid)'][code];
     return { line: t, rows: [['DNA', t]] };
   }
+  if (what === 'x' && rec[0] === 9) {        // nascent protein chain (nascent.py): transcript of its ribosome, length
+    const x = txInfo(rec[1]), n = rec[2];
+    return { title: 'Nascent chain', line: `${x.name}, ${fmtN(n)} of ${fmtN(Math.floor(x.cds / 3) - 1)} residues made`,
+      rows: [['Protein', x.name], ['Made so far', `${fmtN(n)} residues (ribosome's codon position, uniform along the CDS)`],
+             ['Drawn', 'exit tunnel (9R9O + traced path), then an unfolded coarse chain, 2 residues per bead']], gene: x.name, orf: x.orf };
+  }
+  if (what === 'x' && rec[0] !== 0) return undefined;
   if (what === 'x') {
     const [, c, bp] = rec, ctx = genomeContext(c, bp);
     const g = ctx.gene ? ctx.gene[4] : 'an unannotated region';
@@ -498,9 +505,9 @@ function describe(id: number): any {
   }
   if (cat === 3) {
     const kind = (id >>> 15) & 7, chain = id & 0x7FFF;
-    const nm = ['mRNA', 'DNA', 'β-1,3-glucan fibril', 'Mannan chain', 'pre-rRNA', 'FG repeats', 'Chitin microfibril', 'Polyphosphate chain'][kind] ?? 'polymer';
+    const nm = ['mRNA', 'DNA', 'β-1,3-glucan fibril', 'Mannan chain', 'pre-rRNA', 'Disordered protein chain', 'Chitin microfibril', 'Polyphosphate chain'][kind] ?? 'polymer';
     const sub = ['nucleotide-resolution thread (schematic path)', 'between nucleosomes, or an active rRNA gene; 2 bp per bead', 'procedural, 36 glucose per bead',
-      'procedural α-mannan on a cell-wall mannoprotein', 'nascent 35S pre-rRNA on an active rRNA gene, 2 nt per bead (schematic path)', 'disordered domain of an FG nucleoporin (NSP1, NUP49, NUP57, NUP159), one bead per residue',
+      'procedural α-mannan on a cell-wall mannoprotein', 'nascent 35S pre-rRNA on an active rRNA gene, 2 nt per bead (schematic path)', 'disordered domain of an FG nucleoporin (NSP1, NUP49, NUP57, NUP159), one bead per residue; or a nascent chain leaving a ribosome (2 residues per bead)',
       'procedural, in the rim of a bud scar; 36 GlcNAc per bead (~18-chain microfibril)',
       'procedural, in the vacuole lumen (300 mM phosphate units, assumption); 4 phosphates per bead'][kind] ?? '';
     return { kind: 'free', id, fk: kind, chain, slot: (id >>> 18) & 0xFFF, title: nm, sub };
@@ -548,7 +555,7 @@ function renderInspect() {
       <div>Position</div><div>${d.info.p.map((x: number) => x.toFixed(1)).join(', ')} nm</div>
       </div>
       ${copyHist(lib.types.map(x => x.copies), t.copies, 'molecular species')}
-      <div class="grid2"><button class="small" id="loadAtoms">Load atomic model</button><button class="small" id="hlType">Highlight all</button>
+      <div class="grid2">${t.src !== 'conjugate' ? '<button class="small" id="loadAtoms">Load atomic model</button>' : ''}<button class="small" id="hlType">Highlight all</button>
       <button class="small" id="centerOn">Center view</button><button class="small" id="hideType">${typeFlags[d.info.type] & 2 ? 'Show' : 'Hide'} this type</button>
       ${lib.netNb[d.info.type] ? `<button class="small${selNet === d.info.type ? ' on' : ''}" id="netNb" style="grid-column: 1 / 3" title="Types whose STRING network neighbourhoods (personalized PageRank profiles) correlate most with this one">Network neighbours (${lib.netNb[d.info.type].length})</button>` : ''}</div>
       ${selNet === d.info.type ? `<div class="sub" style="margin-top:6px">${lib.netNb[d.info.type].map(([j, r]) => `${lib.types[j].gene.replace(/^CPX_\d+_/, '').replace(/_/g, ' ')} <span style="opacity:.7">${r.toFixed(2)}</span>`).join(' · ')}</div>` : ''}
@@ -570,7 +577,7 @@ function renderInspect() {
   $('inspClose').onclick = () => select(null);
   if (protType >= 0) $('anProt').onclick = () => setType(protType);
   if (d.kind === 'inst') {
-    $('loadAtoms').onclick = () => openMolstar(d.info.type);
+    const la = document.getElementById('loadAtoms'); if (la) la.onclick = () => openMolstar(d.info.type);
     $('hlType').onclick = () => setType(d.info.type);
     if (lib.netNb[d.info.type]) $('netNb').onclick = () => setNetwork(selNet === d.info.type ? -1 : d.info.type);
     $('centerOn').onclick = () => { const st = cam.state(); st.target = d.info.p; cam.flyTo(st, 700); };

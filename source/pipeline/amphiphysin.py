@@ -37,7 +37,8 @@ def model(log=print):
         log(f"amphiphysin: {LIB_ID} built from {AF_MODEL} ({n} residues)")
 
 
-def place(cell, lp, n_max, obstacles=None, seed=67, log=print):
+def place(cell, lp, n_max, obstacles=None, seed=67, log=print, per_site=None):
+    """per_site: heterodimers wanted at each endocytic site (endo_stages: Rvs167 at the site's age); None: by depth"""
     from scipy.spatial.transform import Rotation
     seed = _seed(seed); rng = np.random.default_rng(seed)
     ids = list(lp["ids"])
@@ -53,6 +54,7 @@ def place(cell, lp, n_max, obstacles=None, seed=67, log=print):
     ends, mid = np.abs(s) > 0.35 * np.abs(s).max(), np.abs(s) < 0.15 * np.abs(s).max()
     if t[ends].mean() < t[mid].mean():
         ax_short = -ax_short
+    ax_mid = np.cross(ax_short, ax_long)           # right-handed library frame (eigh returns axes of arbitrary sign)
     Rl = np.c_[ax_long, ax_mid, ax_short]          # library axes -> (around, along, outward-concave)
     # lattice spacing from the residues (the packing sphere trees, one sphere per 30 residues, make the dimer 14 x 9 nm
     # instead of 10 x 5.5): neighbouring dimers are checked against each other residue by residue, everything else
@@ -75,12 +77,14 @@ def place(cell, lp, n_max, obstacles=None, seed=67, log=print):
         p3.g_insert(glo, H, *G1, obstacles[0][k], obstacles[1][k])
     M = np.empty((3, 3)); pos, rot = [], []
     want_total = 0; slots_total = 0; placed_P = []
-    for q in sites:
+    for k_site, q in enumerate(sites):
         tip, r_tube = q[:3], q[6]
         u = tip / np.linalg.norm(tip)                               # outward radial = tube axis towards the mouth
         mouth = u * c3.ray_depth(G, u, G[0] - G[2])
         depth = float(np.linalg.norm(mouth) - np.linalg.norm(tip) + r_tube)
         n = int(round(RVS_PEAK * min(1.0, (depth - RVS_START) / (100.0 - RVS_START)))) if depth > RVS_START else 0
+        if per_site is not None:
+            n = int(round(per_site[k_site]))
         want_total += n
         h0, h1 = TIP_COAT - r_tube, depth - r_tube - 10.0         # along the axis from the tip-sphere centre
         if h1 <= h0 or n == 0:
@@ -102,9 +106,13 @@ def place(cell, lp, n_max, obstacles=None, seed=67, log=print):
             for dh, dph in tries:
                 h = slots[si][0] + dh; ph = slots[si][1] + dph
                 radial = np.cos(ph) * e1 + np.sin(ph) * e2; around = np.cross(u, radial)
-                # library (around, along, concave->membrane) = world (around, u, -radial)
-                W = np.c_[around, u, -radial]
+                # library (around, along, concave->membrane) = world (around, -u, -radial): right-handed (around x -u = -radial).
+                # Until 2026-11-25 the frame was (around, u, -radial), left-handed: with the arbitrary sign of the library
+                # axes about half the dimers got an improper R, drawn mirrored, and scipy's from_matrix turned it into an
+                # unrelated rotation for the packing spheres (found by the wholecell port, patch P4)
+                W = np.c_[around, -u, -radial]
                 R = W @ Rl.T
+                assert np.linalg.det(R) > 0
                 ctr = tip + u * h + radial * r_c
                 t = ctr - R @ c0
                 qq = Rotation.from_matrix(R).as_quat(); qq = np.array([qq[3], qq[0], qq[1], qq[2]])
@@ -130,14 +138,16 @@ def place(cell, lp, n_max, obstacles=None, seed=67, log=print):
     return dict(rvs_pos=np.array(pos, np.float32).reshape(-1, 3), rvs_q=np.array(rot, np.float32).reshape(-1, 4), li_rvs=li), len(pos)
 
 
+FLAT_DEPTH, COAT_DISK = 15.0, 45.0      # nm: sites shallower than this carry their coat as a disk of this radius
 COAT = {"SLA2": (40, False), "SLA1": (90, True), "END3": (60, True)}   # per site; True: leaves during invagination
 
 
-def coat(cell, lp, pools, obstacles=None, seed=69, log=print):
+def coat(cell, lp, pools, obstacles=None, seed=69, log=print, per_site=None):
     """endocytic coat proteins on the tip of each invagination (the last TIP_COAT nm; flat sites: the membrane patch
     under the actin). Numbers per site from Picco et al. 2015: Sla2 ~40 throughout, Sla1 ~90 and End3 ~60 at the start,
     disassembling during invagination (here: linearly to none at 100 nm depth, assumption). Orientations random (no
-    structure of the coat); each molecule as close to the membrane as it fits. pools: gene -> free copies."""
+    structure of the coat); each molecule as close to the membrane as it fits. pools: gene -> free copies.
+    per_site: {gene: molecules} per endocytic site (endo_stages: the measured numbers at the site's age); None: as above"""
     from scipy.spatial.transform import Rotation
     seed = _seed(seed); rng = np.random.default_rng(seed)
     ids = list(lp["ids"])
@@ -153,19 +163,30 @@ def coat(cell, lp, pools, obstacles=None, seed=69, log=print):
         p3.g_insert(glo, H, *G1, obstacles[0][k], obstacles[1][k])
     M = np.empty((3, 3)); pos, rot, typ = [], [], []
     left = {g: float(pools.get(g, 0)) for g in sub}; want = {g: 0 for g in sub}
+    k_site = -1; vz = {int(v[0]): v for v in cell.d.get("endo_ves", [])}
     for i in np.where(cell.PT == c3.T_SLOT)[0]:
         q = cell.PQ[i]
         if np.linalg.norm(q[3:6] - q[:3]) > 1.0:
             continue
+        k_site += 1
         tip, r = q[:3], q[6]; u = tip / np.linalg.norm(tip)
         depth = float(np.linalg.norm(u * c3.ray_depth(G, u, G[0] - G[2])) - np.linalg.norm(tip) + r)
+        is_ves = k_site in vz
+        if is_ves:      # released vesicle (endo_stages): its coat is on the vesicle, all over its surface
+            v = vz[k_site]; tip, r = np.asarray(v[1:4], float), float(v[4]); u = tip / np.linalg.norm(tip); depth = 0.0
         e1 = np.cross(u, [0.3, 0.5, 0.8]); e1 /= np.linalg.norm(e1); e2 = np.cross(u, e1)
-        hc = TIP_COAT - r                                           # cylinder part of the coated region
+        # flat or shallow site (2026-11-19): the coat covers a disk on the membrane (Pan1 outer radius 42 nm before actin,
+        # 50 nm during it; Mund et al. 2018), not the 12 nm tip dome, which holds far fewer than the ~90 Sla1 per site
+        flat = (not is_ves) and depth < FLAT_DEPTH
+        mouth = u * c3.ray_depth(G, u, G[0] - G[2])
+        hc = TIP_COAT - r if not is_ves else 0.0                    # cylinder part of the coated region (none on a vesicle)
         a_hemi, a_cyl = 2 * np.pi * r * r, 2 * np.pi * r * max(hc, 0.0)
         for g, (n0, leaves) in COAT.items():
             if g not in sub:
                 continue
             n = int(round(n0 * (max(0.0, 1.0 - depth / 100.0) if leaves else 1.0)))
+            if per_site is not None:
+                n = int(round(per_site[k_site].get(g, 0.0)))
             want[g] += n
             li, stc, str_, br = sub[g]
             done = 0
@@ -173,8 +194,11 @@ def coat(cell, lp, pools, obstacles=None, seed=69, log=print):
                 if done >= n or left[g] < 1:
                     break
                 ph = rng.uniform(0, 2 * np.pi); radial_ip = np.cos(ph) * e1 + np.sin(ph) * e2
-                if rng.random() < a_hemi / (a_hemi + a_cyl):         # on the tip hemisphere (cosine-uniform)
-                    ct = rng.random(); d = -u * ct + radial_ip * np.sqrt(1 - ct * ct); base = tip
+                if flat:          # disk on the cytosolic face of the plasma membrane around the site's axis
+                    d = -u; base = mouth + radial_ip * np.sqrt(rng.uniform(0, COAT_DISK ** 2)) + u * r
+                elif rng.random() < a_hemi / (a_hemi + a_cyl):         # on the tip hemisphere (cosine-uniform)
+                    ct = rng.random() if not is_ves else rng.uniform(-1, 1)    # the whole sphere on a vesicle
+                    d = -u * ct + radial_ip * np.sqrt(1 - ct * ct); base = tip
                 else:
                     d = radial_ip; base = tip + u * rng.uniform(0, hc)
                 qq = Rotation.random(random_state=rng.integers(1 << 31)).as_quat(); qq = np.array([qq[3], qq[0], qq[1], qq[2]])
@@ -191,3 +215,54 @@ def coat(cell, lp, pools, obstacles=None, seed=69, log=print):
     log("endocytic coat: " + ", ".join(f"{g} {used[g]} of {want[g]}" for g in sub) + " at the invagination tips (Picco et al. 2015)")
     return dict(coat_pos=np.array(pos, np.float32).reshape(-1, 3), coat_q=np.array(rot, np.float32).reshape(-1, 4),
                 coat_type=np.array(typ, np.int32)), used
+
+
+# Base ring of the endocytic site (2026-11-19, endo_stages): Las17 (WASP) and the type-I myosin Myo5 stay at the plasma
+# membrane around the invagination's mouth while the coat moves in (Picco et al. 2015), as rings of outer radius ~70 nm
+# (Las17) and ~90 nm (Myo3/5) in super-resolution averages (Mund et al. 2018 Cell 174:884). Placed on the cytosolic face
+# of the plasma membrane in an annulus (inner radius RING_IN, assumption) around the site's axis, numbers per site from
+# endo_stages (their measured curves at the site's age). Orientations random.
+RING = {"LAS17": (30.0, 70.0), "MYO5": (30.0, 90.0), "EDE1": (0.0, 61.0), "SYP1": (0.0, 61.0)}   # (inner, outer) radius, nm
+# Ede1/Syp1 (early coat): a disk on the flat membrane (Ede1 outer radius 60.8 nm, Mund 2018); endo_stages sets them to 0
+# once actin has arrived
+
+
+def base_ring(cell, lp, pools, per_site, obstacles=None, seed=71, log=print):
+    from scipy.spatial.transform import Rotation
+    rng = np.random.default_rng(_seed(seed)); ids = list(lp["ids"])
+    sub = {g: (ids.index(g), lp["STC"][lp["st_off"][ids.index(g)]:lp["st_off"][ids.index(g) + 1]],
+               lp["STR"][lp["st_off"][ids.index(g)]:lp["st_off"][ids.index(g) + 1]], float(lp["BR"][ids.index(g)]))
+           for g in RING if g in ids}
+    G = cell.G; glo = np.full(3, -G[0] - 10.0); ghi = -glo
+    a = cell.args(glo, ghi, margin=50.0); out = np.zeros(c3.NMEM)
+    cap = 100000 + (len(obstacles[1]) if obstacles is not None else 0)
+    G1 = p3.grid_new(glo, ghi, H, cap, cap * 14)
+    if obstacles is not None and len(obstacles[1]):
+        k = np.all((obstacles[0] > glo) & (obstacles[0] < ghi), axis=1)
+        p3.g_insert(glo, H, *G1, obstacles[0][k], obstacles[1][k])
+    M = np.empty((3, 3)); pos, rot, typ = [], [], []
+    left = {g: float(pools.get(g, 0)) for g in sub}; want = {g: 0 for g in sub}
+    for k_site, (p0, u, depth) in enumerate(cell.endocytic_sites()):
+        p0 = np.asarray(p0, float); u = np.asarray(u, float)
+        e1 = np.cross(u, [0.3, 0.5, 0.8]); e1 /= np.linalg.norm(e1); e2 = np.cross(u, e1)
+        for g, (li, stc, str_, br) in sub.items():
+            n = int(round(per_site[k_site].get(g, 0.0))); want[g] += n; done = 0
+            for _ in range(n * 40):
+                if done >= n or left[g] < 1:
+                    break
+                ph = rng.uniform(0, 2 * np.pi); rho = np.sqrt(rng.uniform(RING[g][0] ** 2, RING[g][1] ** 2))
+                lat = rho * (np.cos(ph) * e1 + np.sin(ph) * e2)
+                qq = Rotation.random(random_state=rng.integers(1 << 31)).as_quat(); qq = np.array([qq[3], qq[0], qq[1], qq[2]])
+                p3.quat_mat(qq, M)
+                for off in np.arange(17.5 - c3.HALF - 1.0 - br, -2 * br, -1.5):     # from the cytosolic face inwards
+                    t = p0 + u * off + lat
+                    P = np.empty((len(stc), 3)); p3.transform(stc, M, t, P)
+                    if p3.g_overlap(glo, H, *G1[:6], P, str_, p3.TOL):
+                        continue
+                    if p3.check_volume(P, str_, t[0], t[1], t[2], br, 1 << c3.CYTO, *a, out):
+                        p3.g_insert(glo, H, *G1, P, str_); pos.append(t); rot.append(qq); typ.append(li); done += 1; left[g] -= 1
+                        break
+    used = {g: int(sum(1 for t in typ if t == sub[g][0])) for g in sub}
+    log("endocytic base ring: " + ", ".join(f"{g} {used[g]} of {want[g]}" for g in sub) + " (Mund et al. 2018 ring radii)")
+    return dict(ring_pos=np.array(pos, np.float32).reshape(-1, 3), ring_q=np.array(rot, np.float32).reshape(-1, 4),
+                ring_type=np.array(typ, np.int32)), used

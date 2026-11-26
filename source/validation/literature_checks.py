@@ -60,7 +60,13 @@ def boeke(types, cnt, names, off, mem, rn):
                 meas.setdefault(p, []).append(float(c))
     conc = pd.DataFrame([dict(protein=p, measured_nM=float(np.mean(v)), model_nM=model_nM(p)) for p, v in meas.items()])
     ok = conc.dropna(); ok = ok[ok.model_nM > 0]
-    conc_res = dict(proteins=len(ok), spearman=float(spearmanr(ok.measured_nM, ok.model_nM).correlation),
+    # endocytic sites at stages of the cycle: the per-site Ede1 and Syp1 numbers are derived from these very
+    # concentrations (endo_stages.EARLY_PER_SITE), so the two are inputs here, not tests (reported apart)
+    import endo_stages as _es
+    inputs = sorted(g.title() for g in _es.EARLY_PER_SITE) if _es.ON else []
+    used_as_input = ok[ok.protein.str.title().isin(inputs)]
+    ok = ok[~ok.protein.str.title().isin(inputs)]
+    conc_res = dict(proteins=len(ok), inputs_not_tested=used_as_input.round(2).to_dict("records"), spearman=float(spearmanr(ok.measured_nM, ok.model_nM).correlation),
                     median_ratio_model_over_measured=float(np.median(ok.model_nM / ok.measured_nM)),
                     within_2x=float((abs(np.log10(ok.model_nM / ok.measured_nM)) < np.log10(2)).mean()),
                     table=ok.round(2).to_dict("records"))
@@ -107,7 +113,7 @@ def counts(types, cnt, names, off, mem, rn):
     w = pd.read_csv(f"{LIT}/wu2026_er/wu2026_er_ribosomes.tsv", sep="\t")
     p = pd.read_csv(f"{LIT}/prouteau2017/prouteau2017.tsv", sep="\t")
     ids = [t["id"] for t in types]
-    docked = int(sum(cnt[i].sum() for i, t in enumerate(ids) if t in ("ribosome_80S_Sec61", "ribosome_80S_Ssh1")))
+    docked = int(sum(cnt[i].sum() for i, t in enumerate(ids) if t.startswith(("ribosome_80S_Sec61", "ribosome_80S_Ssh1"))))
     kog = names.index("KOG1") if "KOG1" in names else None
     torc1 = int(sum(cnt[t].sum() for t in range(len(types)) if kog in set(mem[off[t]:off[t + 1]])))
     # Kog1 copies in assemblies = TORC1 protomers (the library assembly 7PQH holds four; 2026-11-16: the instance count

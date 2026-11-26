@@ -121,6 +121,11 @@ def process_af(acc, ing_id, st, tm_ranges=None, topo=None, plddt_min=50):
                 rows.append((a.pos.x / 10, a.pos.y / 10, a.pos.z / 10, res.seqid.num, a.b_iso))
     arr = np.array(rows)
     xyz, seq, pl = arr[:, :3], arr[:, 3].astype(int), arr[:, 4]
+    import processing as PROC
+    if PROC.MATURE_FORMS:          # mature form: initiator Met, signal/transit peptides and propeptides removed (processing.py)
+        rm = np.isin(seq, np.array(PROC.removed(acc), int))
+        if rm.any() and (~rm).sum() >= 10:
+            xyz, seq, pl = xyz[~rm], seq[~rm], pl[~rm]
     keep = pl >= plddt_min
     if tm_ranges:
         tm = np.zeros(len(seq), bool)

@@ -79,8 +79,7 @@ export class Geometry {
     const dep = -(Math.min(-raw, scar) - sh * sh * SK * 0.25);      // outer surface with the bud-scar rims
     if (dep < 0) return 0;
     if (dep < G[0] - G[1]) return 1;
-    if (pm < 0) return 2;
-    let eis = 1e9;
+    let eis = 1e9, ves = 1e9;
     const g = this.grid;
     const d = [1e9, 1e9, 1e9, 1e9, 1e9, 1e9, 1e9, 1e9, 1e9];
     if (nFields(this.F) > F_VAC) d[3] = fieldSdf(this.F!, x, y, z, F_VAC);
@@ -91,7 +90,9 @@ export class Geometry {
       else if (c === 5) im = Math.min(im, dd); else if (c === 6) cr = Math.min(cr, dd); else if (c === 2) d[6] = Math.min(d[6], dd);
       else if (c === 3) d[7] = Math.min(d[7], dd); else if (c === 1) d[8] = Math.min(d[8], dd);
       else if (c === 8) eis = Math.min(eis, dd);
+      else if (c === 10) ves = Math.min(ves, dd);      // endocytic vesicles (cell3d.C_EVES): lumen outside the cell
     }
+    if (pm < 0 || ves < 0) return 2;
     const K = this.c.EIS_K ?? 8, hh = Math.max(K - Math.abs(pm - eis), 0) / K;
     if (Math.min(pm, eis) - hh * hh * K * 0.25 < 0) return 2;     // inside an eisosome furrow (smooth union with the PM)
     const matrix = Math.max(im, -cr);

@@ -25,6 +25,12 @@ def main():
     if inv.RIBO_SCALE:
         rs = inv.RIBO_SCALE
         log(f"ribosomes from the cryo-ET density: {rs['ribosomes']:,.0f} (PaxDb {rs['before']:,.0f}; ribosomal proteins x {rs['factor']:.3f}); protein total {rs['protein_pg']:.2f} pg")
+    import ubiquitin as UBQ
+    if UBQ.POOL:
+        u = UBQ.POOL
+        log(f"ubiquitin (ubiquitin.py): {u['total']:,.0f} per cell from the supply (2 per ribosome made, t1/2 {UBQ.UB_HALF_LIFE_H} h; "
+            f"{u['total_if_stable']:,.0f} if stable), free {u['free']:,.0f}, on substrates {u['conjugated']:,.0f}; "
+            f"replaces {u['ubi4_precursors_before']:,.0f} uncleaved UBI4 precursors")
     asm.build_barrel_monomers(df, log=log)
     ing, _ = ingm.build_ingredients(df)
     i1 = ing.set_index("ing_id")
@@ -55,14 +61,37 @@ def main():
     total = float(df.set_index("gene").loc["ACT1", "copies_per_cell"])
     r = (ing2.ing_id == "ACT1") & (ing2.kind == "protein"); free = float(ing2.loc[r, "copies_per_cell"].sum())
     want = {"cables": cs.CABLE_FRACTION * total, "patches": ap.PATCH_FRACTION * total}
+    import endo_stages as es
+    if es.ON:      # endocytic sites at stages of the cycle: the patches hold what their sites' ages give
+        want["patches"] = float(es.write(geo["areas_um2"]["plasma_membrane"], log=log).query("stage != 'early'").ACT1.sum())
     f = min(1.0, free / sum(want.values())); res = {k: v * f for k, v in want.items()}
     ing2.loc[r, "copies_per_cell"] = free - sum(res.values())
     json.dump(dict(res, total_act1=total), open(F_ACTIN_JSON, "w"), indent=1)
     log(f"F-actin reserved: cables {res['cables']:.0f}, patches {res['patches']:.0f} of {total:.0f} ACT1; monomer pool {free - sum(res.values()):.0f}")
+    # ubiquitin chains on degradation substrates (ubiquitin.py stage 2), before monomers pair into hetero/homo-oligomers
+    if UBQ.ON and UBQ.CONJ_ON:
+        ppg = inv.RIBO_SCALE.get("protein_pg") or float((df.copies_per_cell * df.mass_da.fillna(df.mass_da.median())).sum() / 6.02214e23 * 1e12)
+        ing2 = UBQ.assign_conjugates(ing2, df, ppg, seed=C.seed(11), log=log)
+    import proteasome_states as PS
+    if PS.ON:
+        if not os.path.exists(f"{C.LIB}/proteasome_30S.npz"):
+            PS.build(log=log)
+        pi = PS.INFO
+        log(f"proteasomes (proteasome_states.py): {pi['cores']:,.0f} cores (CP subunits / 2), {pi['regulatory_particles']:,.0f} "
+            f"regulatory particles: {pi['singly_capped']:,.0f} singly and {pi['doubly_capped']:,.0f} doubly capped, "
+            f"{pi['free_20S']:,.0f} free 20S; {pi['engaged_rp']:,.0f} RPs processing a substrate ({PS.ENGAGED:.0%}, borrowed)")
+        u = ing2.ing_id == "UBI4"      # one ubiquitin at Rpn11 of each engaged RP, from the free pool
+        if u.any():
+            ing2.loc[u, "copies_per_cell"] = max(0.0, float(ing2.loc[u, "copies_per_cell"].iloc[0]) - pi["engaged_rp"])
     complexes = [{g.strip() for g in gs.split(";")} for gs in ing2[ing2.kind == "complex"].genes]
     ing2, htab = hd.assign(ing2, df, complexes, legacy, log=log)
     htab.to_csv(f"{INV}/heterodimers.csv", index=False)
     oligo_map, otab = asm.homo_oligomers(ing2, df, legacy, log=log)
+    # SEC-MS: the share of each homo-oligomer's copies that is assembled (secms.py; lab YPD run, an input)
+    import secms
+    if secms.ON:
+        ing2, oligo_map, stab = asm.apply_secms(ing2, oligo_map, log=log)
+        stab.to_csv(f"{INV}/secms_oligomer_shares.csv", index=False)
     otab.to_csv(f"{INV}/oligomers.csv", index=False)
     log("homo-oligomer decisions:", otab.decision.str.replace(r"\([^)]*\)|AF-\S+|\b[0-9][0-9A-Z]{3}\b", "", regex=True).str.replace(r"\s+", " ", regex=True).str.strip().value_counts().to_dict())
     log(f"mass in assemblies {mass_in_assemblies(ing2, oligo_map):.3f}")

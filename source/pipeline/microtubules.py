@@ -132,6 +132,7 @@ def _rz(a):
 
 def _quat(Rm):
     from scipy.spatial.transform import Rotation
+    assert np.linalg.det(Rm) > 0, "improper rotation (from_matrix would return an unrelated one)"
     q = Rotation.from_matrix(Rm).as_quat()
     return np.array([q[3], q[0], q[1], q[2]])
 

@@ -517,6 +517,10 @@ def build():
     u.columns = ["uniprot", "reviewed", "orf", "gene", "length", "mass_da", "cc", "go_cc", "tm", "subunit", "name"]
     u["orf"] = u.orf.astype(str).str.split(r"[ ;]").str[0]
     u = u.drop_duplicates("orf")
+    import processing as PROC
+    if PROC.MATURE_FORMS:          # book the mature form: mass and length without the removed residues (processing.py)
+        u["mass_da"] = u.mass_da - u.uniprot.map(PROC.removed_mass).fillna(0.0)
+        u["length"] = u.length - u.uniprot.map(lambda a: len(PROC.removed(a))).fillna(0).astype(int)
     df = u.merge(pax, on="orf", how="left")
     matched_ppm = df.ppm.sum()
     df["ppm"] = df.ppm.fillna(0.0)
@@ -553,6 +557,13 @@ def build():
         df.loc[rp, "copies_per_cell"] *= f
         RIBO_SCALE.update(factor=f, ribosomes=target, before=float(np.median(fam[fam > 0])),
                           protein_pg=float((df.copies_per_cell * df.mass_da.fillna(df.mass_da.median())).sum() / 6.02214e23 * 1e12))
+    # free ubiquitin (ubiquitin.py, 2026-11-22): the UBI4 row carries the pool, one ubiquitin per copy, from the supply
+    # by ribosome synthesis (its mass is one ubiquitin through processing.py)
+    import ubiquitin as UB
+    if UB.ON and PROC.MATURE_FORMS and PROC.UB_RULE:
+        rp_ = df.gene.fillna("").str.match(RPROT_80S) | df.gene.isin(["ASC1"])
+        fam_ = df[rp_].groupby(df.gene[rp_].str.replace(r"[AB]$", "", regex=True)).copies_per_cell.sum()
+        UB.set_pool(df, float(np.median(fam_[fam_ > 0])))
     df["n_tm"] = df.tm.fillna("").str.count("TRANSMEM")
     # integral (multi-pass) proteins without TRANSMEM ranges are outer-membrane beta-barrels (TOM40, SAM50, MDM10,
     # MDM34): flag them as membrane proteins; membrane_orient uses their beta-strands as membrane segments
@@ -604,12 +615,13 @@ def build():
     pren = prenylated() if PRENYL_NO_CYCLOPS else set()
     w = []
     for i, (orf, ntm, gene) in enumerate(zip(df.orf, df.n_tm, df.gene.fillna(""))):
-        cw = None if RPROT.match(gene) or (PRENYL_NO_CYCLOPS and orf in pren) else cyclops_weights(cy.get(orf), locs[i], ntm, vol,
+        ub_ = UB.ON and gene == "UBI4"     # a C-terminal GFP is cut off with the last ubiquitin (ubiquitin.py)
+        cw = None if RPROT.match(gene) or (PRENYL_NO_CYCLOPS and orf in pren) or ub_ else cyclops_weights(cy.get(orf), locs[i], ntm, vol,
                                                             mito_ok=orf in mg and mg[orf][0] and orf not in not_mito)
         if cw is None:
             w.append(weights(locs[i], vol, mito_hc=orf in mg and mg[orf][0] and orf not in not_mito, equal=unranked[i]))
             if orf in cy:
-                src[i] += "+CYCLoPs_prenyl" if orf in pren else "+CYCLoPs_conflict"
+                src[i] += "+CYCLoPs_prenyl" if orf in pren else "+CYCLoPs_ub_processing" if ub_ else "+CYCLoPs_conflict"
         else:
             w.append(cw); src[i] += "+CYCLoPs"
     # membrane association from lipid anchors and lipid-binding domains (membrane_anchor.py, IMPROVEMENTS H6)

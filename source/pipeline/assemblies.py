@@ -11,7 +11,7 @@
       ipTM >= 0.5 (the dimer set is already selected for confident interfaces, ipSAE >= 0.6).
 All RCSB responses are cached in WORK/rcsb_cache.json, so re-runs are deterministic and offline.
 """
-import os, re, json, collections
+import os, functools, re, json, collections
 import numpy as np, pandas as pd, requests, gemmi
 import structlib as sl
 import build_structs as bs
@@ -289,6 +289,47 @@ def homo_assembly(acc, n, length):
     return _cached(f"homo:{acc}:{n}", go)
 
 
+HOMOLOG_EXTRA = ("HSP60", "HSP10", "HSP26", "SAH1")   # oligomers without a parsable UniProt state (prep script CURATED)
+
+
+@functools.lru_cache(maxsize=1)
+def homolog_templates():
+    """{accession: (template row, beads (n*m, 3) nm)} from data/homolog_oligomers (status ok only)"""
+    d = f"{DATA}/homolog_oligomers"
+    if not os.path.exists(f"{d}/templates.tsv"):
+        return {}
+    t = pd.read_csv(f"{d}/templates.tsv", sep="\t")
+    z = np.load(f"{d}/beads.npz")
+    return {r.uniprot: (r, z[r.uniprot].astype(np.float64)) for r in t[t.status == "ok"].itertuples() if r.uniprot in z.files}
+
+
+def apply_secms(ing, oligo, log=print):
+    """split each homo-oligomer by its SEC-MS assembled share (secms.py): ing_id keeps the monomer copies, a new row
+    <ing_id>_oligo carries the oligomer copies; returns ing, oligo_map, table"""
+    import secms
+    rows, ing = [], ing.copy()
+    for iid, (lib, k) in list(oligo.items()):
+        m = (ing.ing_id == iid) & (ing.kind == "protein")
+        if not m.any():
+            continue
+        acc = ing.loc[m, "uniprot"].iloc[0]; c = float(ing.loc[m, "copies_per_cell"].iloc[0])
+        p = secms.share(acc, k)
+        rows.append(dict(ing_id=iid, uniprot=acc, k=k, copies=c, sec_share=p, void=secms.void_share(acc)))
+        if p is None or p >= 0.995:
+            continue
+        new = ing.loc[m].iloc[[0]].copy(); new["ing_id"] = f"{iid}_oligo"; new["copies_per_cell"] = c * p
+        ing.loc[m, "copies_per_cell"] = c * (1 - p)
+        ing = pd.concat([ing, new], ignore_index=True)
+        del oligo[iid]; oligo[f"{iid}_oligo"] = (lib, k)
+    t = pd.DataFrame(rows)
+    sp = t.dropna(subset=["sec_share"])
+    if len(sp):
+        log(f"SEC-MS oligomer shares (secms.py, YPD run): {len(sp)} of {len(t)} homo-oligomers measured and resolvable; "
+            f"copy-weighted assembled share {np.average(sp.sec_share, weights=sp.copies):.2f}; "
+            f"{(sp.sec_share < 0.995).sum()} split, {sum(c * (1 - p) for c, p in zip(sp.copies, sp.sec_share)):,.0f} copies back to monomers")
+    return ing, oligo, t
+
+
 def af_dimer_table():
     h = pd.read_csv(f"{DIMERS}/homodimers/candidates.csv")
     return {r.uniprotAccession_1: r for r in h.itertuples()}
@@ -369,6 +410,14 @@ def homo_oligomers(ing, df, legacy, log=print):
                     oligo[r.ing_id] = (lib_id, n_uni); how = f"PDB {pid} ({n_uni}-mer){' membrane' if tm else ''}"
                 else:
                     how = f"PDB {pid} membrane orientation failed ({info.get('fail')})"
+        if r.ing_id not in oligo and n_uni > 1 or r.ing_id in HOMOLOG_EXTRA:
+            ht = homolog_templates()
+            if r.ing_id not in oligo and r.uniprot in ht:      # the assembly of a homolog (prep_homolog_oligomers.py)
+                t_, X = ht[r.uniprot]
+                bs.save(lib_id, X, np.zeros(len(X), np.int8), extra=dict(src="homolog", pdb=str(t_.pdb), nchain=int(t_.n),
+                                                                         identity=np.float32(t_.identity)))
+                oligo[r.ing_id] = (lib_id, int(t_.n))
+                how = f"homolog {t_.pdb} ({int(t_.n)}-mer, {t_.identity:.0%} identity)"
         if r.ing_id not in oligo and r.uniprot in afd:
             d = afd[r.uniprot]
             ok = d.ipTM >= HOMO_ANNOT_IPTM if n_uni > 1 else (d.ipTM >= HOMO_DENOVO_IPTM and d.max_ipSAE >= HOMO_DENOVO_IPSAE)

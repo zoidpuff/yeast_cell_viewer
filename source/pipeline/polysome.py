@@ -47,15 +47,21 @@ SS_NM_PER_NT = 0.6        # nm of contour per nucleotide (as the mRNA threads)
 FOOTPRINT_NT = 28         # nt covered by a translating ribosome (ribosome profiling footprint)
 RANDOM_SPACING = True     # free nt between neighbouring ribosomes ~ exponential around the chain mean (2026-11-12);
                           # False: every linker of a chain holds the mean (the uniform spacing of builds K-N)
-MAX_FAILS_FLEX = 1200      # failed tries before a chain with flexible linkers ends (400 before K_ORIENT)
-K_ORIENT = 40             # orientations tried for one drawn linker before a new one is drawn (2026-11-12; was 1, which
-                          # replaced every short linker that collided by a new, mostly longer one)
+MAX_FAILS_FLEX = 90000     # failed tries before a chain with flexible linkers ends (400 before K_ORIENT; 1200 until
+                          # 2026-11-19, raised with K_ORIENT)
+K_ORIENT = 3000           # orientations tried for one drawn linker before a new one is drawn (2026-11-12; was 1, which
+                          # replaced every short linker that collided by a new, mostly longer one). 40 until 2026-11-19:
+                          # still too few, short linkers were redrawn longer (tight polysomes 8.7% in build X, 4.6% with the
+                          # translating envelope); the mRNA sets the spacing, so search orientations nearly exhaustively.
+                          # Walk alone on build X's cell, envelope on: 40 -> 4.9% tight, 400 -> 9.9%, 1000 -> 11.3%,
+                          # 3000 -> 12.7% (measured >= 14.5%), ~9 min
 CONE_FLEX = 1.2           # rad: a flexible linker leaves the exit in a wide cone
 H_WALK = 20.0             # nm, collision grid cell for the whole-cell walk
 NT_STEP = 0.5             # nm between schematic mRNA beads (< 0.635 nm encoder delta limit)
 CHANNEL_F = f"{LIB}/{RIBO}_mrna_channel.npy"
 COLLIDE_NT = 5.0          # free nt at or below which neighbours are placed as a collided disome (0: off)
 DISOME_PDB = "6I7O"
+ENVELOPE = True           # grow chains with the translating envelope (ribosome_states.envelope) when states are on
 DISOME_F = f"{LIB}/{RIBO}_disome_{DISOME_PDB}.npy"
 
 
@@ -303,7 +309,12 @@ def place(cell, lp, n_ribo, seed=17, obstacles=None, log=print, n_mrna=None, siz
     from scipy.spatial.transform import Rotation
     li = int(np.where(lp["ids"] == RIBO)[0][0])
     z = np.load(f"{LIB}/{RIBO}.npz")
-    stc, str_ = sl.sphere_tree(z["beads"].astype(np.float64), per=550)       # ~30 coarse spheres for the walk
+    xb = z["beads"].astype(np.float64)
+    import ribosome_states as rst
+    if rst.ON and ENVELOPE:          # translating ribosomes: leave room for their factors and tRNAs (2026-11-18)
+        xb = rst.envelope()
+        log(f"polysomes: walk with the translating envelope ({len(xb)} beads: idle 80S + factors and tRNAs of all states)")
+    stc, str_ = sl.sphere_tree(xb, per=550)       # ~30 coarse spheres for the walk
     ch = channel_path().astype(np.float64)
     ex, en = ch[0], ch[-1]
     tex = ch[0] - ch[3]; tex /= np.linalg.norm(tex)

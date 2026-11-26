@@ -215,6 +215,22 @@ def encode_library(meta, ing, counts_by_type, region_counts, out=OUT):
     B, K, PL, ST, types = [], [], [], [], []
     bo = so = 0
     n_pl_ok = 0
+    import ribosome_states as rst   # composite ribosomes: names, and genes (the 80S genes plus the extra proteins) so
+    ribo_genes = i2.loc["ribosome_80S", "genes"] if "ribosome_80S" in i2.index else "ribosome"   # validation credits them
+    PREPASS_META.setdefault("ribosome_80S_RAC", dict(uniprot="", label="80S ribosome with RAC (Zuo1-Ssz1) at the exit tunnel",
+                                                     genes=f"{ribo_genes};ZUO1;SSZ1", gene="80S + RAC", kind="complex", oligomer_n=1))
+    for st_, (pid, _) in rst.STATES.items():
+        what = {"decoding": "decoding (eEF1A, eEF3, 2 tRNAs)", "transfer": "peptide transfer (eEF3, 2 tRNAs)",
+                "translocation": "translocation (eEF2, eEF3, 2 tRNAs)"}[st_]
+        fac = ";".join(g for f in rst.FACTORS[st_] for g in f.replace(" ", "").split(";"))
+        for suf, add, extra in (("", "", ""), ("_RAC", " with RAC", ";ZUO1;SSZ1")):
+            PREPASS_META.setdefault(f"ribosome_80S_{st_}{suf}", dict(uniprot="", label=f"Translating 80S ribosome, {what}{add} ({pid})",
+                                    genes=f"{ribo_genes};{fac}{extra}", gene=f"80S {st_}{add}", kind="complex", oligomer_n=1))
+        for e in rst.ER_TYPES:            # ER-docked: the translocon type's genes (80S + translocon) plus the factors
+            eg = i2.loc[e, "genes"] if e in i2.index else ribo_genes
+            tl = e.split("_")[-1]
+            PREPASS_META.setdefault(f"{e}_{st_}", dict(uniprot="", label=f"Translating 80S ribosome on the {tl} translocon (ER), {what} ({pid})",
+                                    genes=f"{eg};{fac}", gene=f"80S {st_} on {tl}", kind="complex", oligomer_n=1))
     import trna_species            # tRNA isoacceptors (predicted models): names for the viewer
     for r in trna_species.species().itertuples():
         g = f"tRNA-{r.isotype}({r.anticodon})"
@@ -244,6 +260,8 @@ def encode_library(meta, ing, counts_by_type, region_counts, out=OUT):
         name = row["label"] if row is not None else lid
         if acc and acc in uni.index and isinstance(uni.loc[acc, "Protein names"], str):
             name = uni.loc[acc, "Protein names"].split(" (")[0]
+        if lid == "UBI4" and row is not None and str(row.get("label", "")).startswith("Ubiquitin (free"):
+            name = row["label"]      # the free-ubiquitin pool (ubiquitin.py), not the UBI4 precursor
         genes = row["genes"] if row is not None and isinstance(row["genes"], str) else lid
         rg = float(np.sqrt(((b - b.mean(0)) ** 2).sum(1).mean()))
         mass = float(np.where(k == 0, 110.0, 330.0).sum())
@@ -255,7 +273,7 @@ def encode_library(meta, ing, counts_by_type, region_counts, out=OUT):
         types.append(dict(
             id=lid, gene=base if lid.endswith("_oligo") or (row is not None and row["kind"] == "protein")
             else (genes.replace(";", "\u2013") if lid.endswith("_het") else PREPASS_META.get(lid, {}).get("gene", lid)),
-            genes=genes, uniprot=acc, name=name, src=src, pdb=pdb if src == "PDB" else "",
+            genes=genes, uniprot=acc, name=name, src=src, pdb=pdb if src in ("PDB", "homolog") else "",
             oligomer=nchain, nb=int(len(b)), nnt=int((k == 1).sum()), bo=int(bo), so=int(so), sn=int(len(stc)),
             br=round(float(meta["BR"][t]), 3), rg=round(rg, 3), mass=round(mass),
             plddt_mean=None if plmean is None else round(plmean, 1),

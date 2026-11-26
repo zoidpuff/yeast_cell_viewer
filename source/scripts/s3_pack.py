@@ -10,7 +10,7 @@ checkerboard-phased parallel tile packing. Notebook cells 27-29.
 import argparse, shutil
 from _common import *
 import organisation as og
-import cell3d as c3, mrna_genes as mg, mrna_localization as mloc, mrnp, tiles3d as t3, pack3d as p3, wc3d, polysome as ps, cytoskeleton as cs, microtubules as mt, actin_patches as patches, mrna, atp_dimers as atp, fg_mesh as fgm, inventory as inv, rdna, eisosomes as eis, cvt, rac, mtdna, pol2, origins, kinetochores as kin, chromatin_sites as chs, nvj, amphiphysin as amph, mcc, spb, trna_telomeres as ttl, pore_receptors as prc
+import cell3d as c3, mrna_genes as mg, mrna_localization as mloc, mrnp, tiles3d as t3, pack3d as p3, wc3d, polysome as ps, cytoskeleton as cs, microtubules as mt, actin_patches as patches, mrna, atp_dimers as atp, fg_mesh as fgm, inventory as inv, rdna, eisosomes as eis, cvt, rac, ribosome_states as rst, nascent as nsc, endo_stages as est, mtdna, pol2, origins, kinetochores as kin, chromatin_sites as chs, nvj, amphiphysin as amph, mcc, spb, trna_telomeres as ttl, pore_receptors as prc
 
 
 def consume(exp3, ing_ids, n):
@@ -52,8 +52,9 @@ def main():
         log("expected per region:", exp3.groupby("region").expected.sum().round(0).to_dict())
         dropped = exp3[~exp3.region.isin(t3.REGION_NAMES)].groupby("region").expected.sum()
         log("not packed:", dropped.round(0).to_dict())
-        cs.filament_model(); cs.tropomyosin_model(log=log); mt.model(); atp.model(log=log); eis.model(log=log); rac.build(log=log); nvj.model(log=log); amph.model(log=log)
+        cs.filament_model(); cs.tropomyosin_model(log=log); mt.model(); atp.model(log=log); eis.model(log=log); rac.build(log=log); rst.ON and rst.build(log=log); nvj.model(log=log); amph.model(log=log)
         lib_ids = sorted(set(exp3[exp3.region.isin(t3.REGION_NAMES)].lib_id) | {"NPC", "nucleosome", cs.LIB_ID, cs.TPM_ID, atp.LIB_ID, *mt.LIB_IDS, *patches.LIB_IDS, *eis.LIB_IDS, rac.LIB_ID, nvj.LIB_ID, amph.LIB_ID}
+                         | (set(rst.ids()) | ({rst.STM1} if os.path.exists(f"{C.LIB}/{rst.STM1}.npz") else set()) if rst.ON else set())
                          # actin that the filaments give back is placed as monomers, also when the heterodimers
                          # (cofilin, profilin, Srv2) have taken the whole monomer pool
                          | ({"ACT1"} if os.path.exists(f"{C.LIB}/ACT1.npz") else set()))
@@ -234,7 +235,12 @@ def main():
         # endocytic coat at the invagination tips (Sla2, Sla1, End3), then amphiphysin (Rvs161-Rvs167) on the deeper tubes,
         # before the actin grows around them
         pools = {g: float(exp3.loc[exp3.ing_id == g, "expected"].sum()) for g in amph.COAT}
-        co, used_c = amph.coat(cell, lp, pools, obstacles=(np.concatenate([MC, CC]), np.concatenate([MR, CR])), log=log)
+        # endocytic sites at stages of the cycle (endo_stages): per-site numbers at each site's age, in site order
+        st_rows = None
+        if est.ON and cell.d.get("endo_t") is not None:
+            st_rows = [{g: est.n_at(g, t) for g in [*est.PROTEINS, *est.EARLY_PER_SITE]} for t in cell.d["endo_t"]]
+        co, used_c = amph.coat(cell, lp, pools, obstacles=(np.concatenate([MC, CC]), np.concatenate([MR, CR])), log=log,
+                               per_site=st_rows)
         if len(co["coat_pos"]):
             pre.update(co)
             for g, k in used_c.items():
@@ -242,8 +248,19 @@ def main():
             KC2, KR2 = p3.emit_spheres(co["coat_type"], co["coat_pos"], co["coat_q"], lp["st_off"], lp["STC"], lp["STR"], lp["BR"],
                                        np.full(3, -1e4), np.full(3, 1e4))
             CC, CR = np.concatenate([CC, KC2]), np.concatenate([CR, KR2])
+        if st_rows is not None:        # Las17 and Myo5 in rings at the base of each site (amphiphysin.base_ring)
+            rpools = {g: float(exp3.loc[exp3.ing_id == g, "expected"].sum()) for g in amph.RING}
+            rg, used_r = amph.base_ring(cell, lp, rpools, st_rows, obstacles=(np.concatenate([MC, CC]), np.concatenate([MR, CR])), log=log)
+            if len(rg["ring_pos"]):
+                pre.update(rg)
+                for g, k in used_r.items():
+                    consume(exp3, [g], k)
+                KC3, KR3 = p3.emit_spheres(rg["ring_type"], rg["ring_pos"], rg["ring_q"], lp["st_off"], lp["STC"], lp["STR"], lp["BR"],
+                                           np.full(3, -1e4), np.full(3, 1e4))
+                CC, CR = np.concatenate([CC, KC3]), np.concatenate([CR, KR3])
         rv_pool = min(float(exp3.loc[exp3.ing_id == "RVS161", "expected"].sum()), float(exp3.loc[exp3.ing_id == "RVS167", "expected"].sum()))
-        rv, n_rv = amph.place(cell, lp, rv_pool, obstacles=(np.concatenate([MC, CC]), np.concatenate([MR, CR])), log=log)
+        rv, n_rv = amph.place(cell, lp, rv_pool, obstacles=(np.concatenate([MC, CC]), np.concatenate([MR, CR])), log=log,
+                              per_site=[r["RVS167"] for r in st_rows] if st_rows is not None else None)
         if n_rv:
             pre.update(rv); consume(exp3, ["RVS161"], n_rv); consume(exp3, ["RVS167"], n_rv)
             VC, VR = p3.emit_spheres(np.full(n_rv, rv["li_rvs"], np.int32), rv["rvs_pos"], rv["rvs_q"], lp["st_off"], lp["STC"], lp["STR"],
@@ -253,7 +270,8 @@ def main():
         avail = lambda i: float(exp3.loc[(exp3.ing_id == i) & (exp3.region == "cytosol"), "expected"].sum())
         pat, used = patches.place(cell, lp, fa["patches"], avail(patches.ARP23), avail(patches.CP_ING),
                              obstacles=(np.concatenate([MC, CC]), np.concatenate([MR, CR])), log=log,
-                             sites=[(p, u) for p, u, _ in cell.endocytic_sites()] or None)
+                             sites=[(p, u) for p, u, _ in cell.endocytic_sites()] or None,
+                             targets=[r["ACT1"] for r in st_rows] if st_rows is not None else None)
         pre.update(pat)
         consume(exp3, [patches.ARP23], used[patches.ARP23]); consume(exp3, [patches.CP_ING], used[patches.CP])
         back = fa["cables"] + fa["patches"] - len(cab["act_pos"]) - used[patches.ACTIN]
@@ -320,6 +338,39 @@ def main():
         consume(exp3, [rac.RAC_ING], on_poly + free_rac)
         exp3 = pd.concat([exp3, new], ignore_index=True)        # free ribosomes with RAC, in the same regions
         log(f"  RAC: {n_rac:.0f} complexes for {n_rib:.0f} cytosolic ribosomes; {on_poly} on polysome ribosomes, {free_rac:.0f} on free ones")
+        # functional states of the translating (polysome) ribosomes with their factors and tRNAs (ribosome_states.py)
+        SXC, SXR = np.zeros((0, 3)), np.zeros(0)
+        if rst.ON:
+            pre["poly_type"], n_state, (SXC, SXR) = rst.assign(cell, lp, poly, pre["poly_type"], ps.channel_path(),
+                                                               obstacles=(np.concatenate([OC, MC, FGC]), np.concatenate([OR, MR, FGR])), log=log)
+            # ER-docked ribosomes: each translocon type's expected copies split by the same state fractions
+            for e in rst.ER_TYPES:
+                re_ = exp3.lib_id == e
+                if not re_.any() or f"{e}_decoding" not in [str(x) for x in lp["ids"]]:
+                    continue
+                base = exp3.loc[re_].copy()
+                for st_, (_, fr) in rst.STATES.items():
+                    add = base.assign(lib_id=f"{e}_{st_}", ing_id=f"{e}_{st_}", expected=base.expected * fr)
+                    n_state[st_] = n_state.get(st_, 0) + float(add.expected.sum())
+                    exp3 = pd.concat([exp3, add], ignore_index=True)
+                exp3.loc[exp3.lib_id == e, "expected"] *= 1.0 - sum(fr for _, fr in rst.STATES.values())
+                log(f"  {e}: {float(base.expected.sum()):.0f} ER-docked ribosomes split into states at the polysome fractions")
+            n_tr = sum(n_state.values()); need = {}
+            for st_, k in n_state.items():
+                for f in rst.FACTORS[st_]:
+                    need[f] = need.get(f, 0) + k
+            for f, k in need.items():
+                consume(exp3, [f], k)
+            consume(exp3, sorted(i for i in exp3.ing_id.unique() if str(i).startswith("tRNA_")), rst.N_TRNA * n_tr)
+            # Stm1 binds idle ribosomes only: what the idle ones cannot take is free (cytosol)
+            fp = f"{C.WORK}/features/protein_features.parquet"
+            if rst.STM1 in [str(x) for x in lp["ids"]] and os.path.exists(fp):
+                ff = pd.read_parquet(fp); n_stm1 = float(ff.loc[ff.gene == rst.STM1, "copies_per_cell"].sum())
+                n_er = float(exp3.loc[exp3.lib_id.str.startswith(rst.ER_TYPES), "expected"].sum())      # idle and in states
+                idle = n_rib + n_er - n_tr; free_stm1 = max(0.0, n_stm1 - idle)
+                exp3 = pd.concat([exp3, pd.DataFrame(dict(lib_id=[rst.STM1], ing_id=[rst.STM1], region=["cytosol"], expected=[free_stm1]))],
+                                 ignore_index=True)
+                log(f"  Stm1: {n_stm1:.0f} copies, {idle:.0f} idle ribosomes (of {n_rib + n_er:.0f}); {free_stm1:.0f} free in the cytosol")
         # full-length mRNAs, threaded before packing: polysome tails + free transcripts (one mRNA per polysome)
         from scipy.spatial.transform import Rotation
         import structlib as sl
@@ -328,7 +379,7 @@ def main():
         Rm = Rotation.from_quat(np.c_[poly["poly_q"][:, 1:], poly["poly_q"][:, :1]].astype(np.float64)).as_matrix()
         RC = (np.einsum("nij,sj->nsi", Rm, rc) + poly["poly_pos"][:, None, :]).reshape(-1, 3)
         RAC_C, RAC_R = rac.rac_spheres(poly["poly_pos"], poly["poly_q"], pre["poly_type"], lp)     # RAC at the tunnel exits
-        RC = np.concatenate([RC, RAC_C]); rr_all = np.concatenate([np.tile(rr, len(Rm)), RAC_R])
+        RC = np.concatenate([RC, RAC_C, SXC]); rr_all = np.concatenate([np.tile(rr, len(Rm)), RAC_R, SXR])   # + factors and tRNAs
         npc_t = np.full(len(pre["npc_pos"]), pre["li_npc"], np.int32)
         NC, NR = p3.emit_spheres(npc_t, pre["npc_pos"], pre["npc_q"], lp["st_off"], lp["STC"], lp["STR"], lp["BR"], np.full(3, -1e4), np.full(3, 1e4))
         mr = mrna.place(cell, poly, ps.channel_path().astype(np.float64), int(wc3d.N_MRNA) - poly["poly_chains"],
@@ -347,6 +398,14 @@ def main():
             pre.update({k: v for k, v in rnp.items() if k.startswith("rnp_")})
             exp3.loc[pab, "expected"] = (exp3.loc[pab, "expected"] - rnp["n_pab"]).clip(lower=0)
             exp3.loc[cap, "expected"] = (exp3.loc[cap, "expected"] - rnp["n_cap"]).clip(lower=0)
+        # nascent chains on the polysome ribosomes (nascent.py): tunnel + emerged coarse chain, clear of the ribosomes,
+        # their factors and RAC, the mRNA and the other pre-placed obstacles
+        if nsc.ON and tx is not None:
+            naa = nsc.lengths(poly, tx_chains)
+            mp_ = pre["mrna_pts"].astype(np.float64) if "mrna_pts" in pre else np.zeros((0, 3))
+            pre.update(nsc.place(cell, poly, naa, (np.concatenate([OC, MC, NC, RC, poly["poly_link"], FGC, mp_]),
+                                                   np.concatenate([OR, MR, NR, rr_all, np.full(len(poly["poly_link"]), 0.5), FGR,
+                                                                   np.full(len(mp_), 0.5)])), log=log))
         if wc3d.SHELL_CAP:
             exp3 = wc3d.shell_capacity(exp3, measure, lp, log=log)
         logmod = None

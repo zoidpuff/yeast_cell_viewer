@@ -95,6 +95,7 @@ def subunit_weights(df, genes, keep):
 
 
 def build_ingredients(df):
+    import proteasome_states as PS
     cp = pd.read_csv(f"{D}/complexportal_559292.tsv", sep="\t")
     gene_of_acc = dict(zip(df.uniprot, df.gene))
     pool = dict(zip(df.gene, df.copies_per_cell))
@@ -113,6 +114,22 @@ def build_ingredients(df):
                 copies += rdna.nucleosomes_in_rdna()
         elif cid == "Pma1_hexamer":
             copies = fam_copies["PMA"]
+        elif cid == "proteasome_26S" and PS.ON:
+            # complete cores and their working states (proteasome_states.py): several rows, own consumption
+            forms, cons, _ = PS.counts(fams, pool)
+            ms = PS.masses(fams, mass)
+            genes_all = sorted(g for _, gs in fams.values() for g in gs)
+            cw_ = json.dumps(subunit_weights(df, genes_all, cw[1]))
+            for g, k in cons.items():
+                consumed[g] = consumed.get(g, 0) + k
+            for lid, n in forms.items():
+                if n < 0.5:
+                    continue
+                rows.append(dict(ing_id=lid, label=PS.FORMS[lid][0], kind="complex", genes=";".join(genes_all),
+                                 n_subunit_types=len(fams), copies_per_cell=n, comp_weights=cw_, mass_da=ms[lid],
+                                 pdb=PS.PDB_ENG if "eng" in lid or lid.endswith(("_re", "_ee")) else PS.PDB_REST,
+                                 membrane="", oligomer_n=1, uniprot=""))
+            continue
         else:
             vals = [v for v in fam_copies.values() if v > 0]
             copies = float(np.median(vals)) if vals else 0.0

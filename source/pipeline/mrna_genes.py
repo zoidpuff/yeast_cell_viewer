@@ -77,7 +77,7 @@ def gene_table():
     span = pd.Series((abs(b - a) + 1).values, index=f[3].str.upper().values)
     cds = pd.DataFrame(dict(orf=span.index, cds=seg_nt("CDS").reindex(span.index).fillna(span).values))
     g = p.merge(cds, on="orf", how="inner")
-    g["gene"] = np.where(g.gene.isin(["nan", ""]), g.orf, g.gene)
+    g["gene"] = np.where(g.gene.isna() | g.gene.isin(["nan", ""]), g.orf, g.gene)   # isna: pandas >= 3 keeps NaN
     g["utr5"], g["utr3"], g["polya"], g["te"] = float(UTR5_NT), float(UTR3_NT), float(POLYA_NT), 1.0
     for tab, cols in ((UTR_TABLE, ("utr5", "utr3")), (POLYA_TABLE, ("polya",)), (TE_TABLE, ("te",))):
         if tab is not None and os.path.exists(tab):

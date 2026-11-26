@@ -1177,7 +1177,308 @@ integrated. Branch `round-x` (worktree `dev_polysomes/`; it also carries the Hsp
   with the membrane. 12-run hypothesis scan: coat moves 4-6 nm in every case (max ~280 pN); less capping contradicts the
   actin counts; the network spreads sideways along the membrane. Next: confinement and organisation of the network
   relative to the coat (README, cycle section).
+- **Z3 coupled loop built (2026-11-17, 294f2d8, d51dfbf):** recruitment + actin tier B + live membrane on one clock,
+  four mechanism switches and levers beyond the measured ranges (32 runs): no combination invaginates at measured
+  turgor (coat <= ~9 nm against 117 nm); a stiff vesicle-curved coat buds alone (too early, excluded by experiment),
+  a soft one never; actin adds 1-3 nm. Result 5 confirmed with solver v2. Next: benchmark the actin engine against
+  Akamatsu 2020 (Cytosim, mammalian), then decide whether the gap is the engine or the biology (README, cycle section).
+- **Z3 continued (2026-11-18):** energy budget (actin free energy ~ membrane work: turnover needed); the measured tip
+  geometry lowers the barrier ~4x (356 pN at 0.4 MPa, 254 at 0.2); fixed a phantom-cylinder bug in the actin-membrane
+  coupling; passive base tethers absorb the network's push (must be transient/active); Rvs now curvature-sensing. At
+  AFM turgor the network holds 70-116 pN against 254-287 pN: gap ~2-3x. Next: tethered ratchet, active Myo5 without
+  tethers, coat area after its peak.
+- **Z3 correction (2026-11-18):** the barrier crossings of the 8-seed run were mostly a numerical oscillation of the
+  coupling; damped, 0/8 cross (16-24 nm against a 254 pN barrier at 28 nm; network ~230 pN). One damped run with a
+  10 pN line tension crossed. The Rvs-timing match is withdrawn until reproduced.
+- **Z3 (2026-11-18, damped):** tether lifetime decides: held ~3 s, 3 of 4 seeds invaginate to 87-107 nm, 1-1.5 s
+  later than measured, Rvs assembling to 128-168 molecules as the tube forms (measured 125); held ~1 s, 0 of 8.
+  Line tension did not reproduce. Next: scission, the early-pinch failure mode.
+- **Z3 solver bug (2026-11-18, c22d018, 7a4ddca):** every run failed 1.5-3 s after Rvs left, with the neck at 5.6-7.5
+  nm. Retrying with the sleeve change walked in quarter steps gained 1-2 s and did not fix it. The failure dump showed
+  the cause: a meridian crossing the axis (r < 0) has negative area elements, which turn bending and the r >= r_min
+  wall into rewards (energy -5e39 after two iterations). With finer meridians (200, 280 segments) the same flaw
+  produced the "early pinch" at ~27 nm (neck 11.6 -> 3 nm in one step), so that failure mode was numerical too.
+  Fixed by rejecting r < 0. Earlier cycle results with a narrow neck or a pinch need re-running; deeper results
+  (invagination to 87-107 nm before the neck narrowed) are not affected, since r stayed positive there (unchecked for
+  every run). Re-runs: seeds 0, 1, 3 at 140 and 200 segments (out/m3s5).
+- **Z3 correction (2026-11-18, late):** after the fix, 140 segments: 66-88 nm, neck 4.2-4.6 nm, no scission, no
+  failure; 200 segments: 40 / 17 nm / a pinch at 28 nm. The membrane alone converges (140-400 segments): the
+  measured-tip coat snaps into a ~1,900 nm2 bud once lifted 26 nm (barrier ~140 pN at 20 nm). The deep-tube result
+  (3 of 4 seeds to 87-107 nm) is withdrawn: it depended on whether curvature-sensing Rvs covered the tube before the
+  coat passed ~26 nm, which depends on resolution (the membrane feels actin only through the coat). The snap is
+  turgor-driven: threshold between 0.1 and 0.2 MPa (0.05-0.1: thin-necked tube after a 60-90 pN barrier; 0.2-0.4: snap
+  at 24-26 nm); a stiff rim ring only delays it (28-35 nm). Held out: rvs167-deleted cells bud early too (cut at ~50 nm
+  instead of ~150; ~30% retract; Menon 2022), so the snap is qualitatively right but too shallow (26-28 nm).
+- **Z3 (2026-11-19, 33f6719): the bare membrane's rigidity decides the snap.** Static pulls at 200 segments, 0.2 MPa:
+  coat curvature is not the cause (a flat coat snaps at 21 nm); the modelled actin collar squeezes rather than holds;
+  a rim ring delays to 28-35 nm; bare membrane 40 or 80 kT instead of 20: no snap, a 5.3/6.7 nm-necked tube to 150 nm
+  at ~110/170 pN. Prediction: the yeast PM is stiffer than ~30 kT, or another support is missing. Data needed: Kucharski
+  2026 bioRxiv (yeast lipid extract flicker spectroscopy; bot check). Coupled runs at 40 kT (out/m3s6): no early snap,
+  3/3 invaginate to 55-87 nm (seed 1 on Picco's 30/60 nm times), no scission (neck ~5 nm), Rvs 31-53 (125), but the
+  coat height swings up to ~30 nm on the flat part of the force curve (coupling without restoring term). Eight seeds:
+  6/8 invaginate to 67-87 nm, 1-3 s late on Picco's 30/60 nm times (one seed on time), none to 90 nm; 2/8 stay at
+  ~20 nm; Rvs 32-54; coat sinks back after Rvs leaves. (The "neck stops at 4.8-5.0 nm" reading was the tip's pole:
+  withdrawn, see below.)
+- **Z3 physics round (2026-11-19, parallel agent; 09a52fb, 73adbff; `processes/cycle/NOTES_2026-11-19.md`):** snap
+  threshold ~30 kT confirmed at 200 and 280 segments (25 snaps, 35 not). Rvs shortfall was ours (Rvs leaving ~1 s
+  before scission; capacity at the midplane instead of the BAR layer): fixed, Rvs ~ depth, 125 at ~130 nm. Depth and
+  timing still resolution-dependent (median max depth 110 vs 57 nm at 200 vs 280 segments): coupling slope suspected.
+  No scission from line tension (10-80 pN) or a bare ring. Explainer page updated (artifact 43NzYbdR32uAaowhH91p3N).
+- **Z3 force slope (2026-11-20, a614a40):** `--slope_dl 4` (centred difference over +-4 nm instead of one-sided 1 nm).
+  6 seeds each: median max depth 89 nm (200 segments) vs 80 nm (280), against 108 vs 54 nm with the old slope; 5/6
+  cross 30 nm at both. 16 seeds each (out/f5/summary16.tsv, f5_ensemble16.png): medians 78 vs 73 nm, Mann-Whitney
+  p = 0.61; crossing 30 nm at median -2.1 / -1.0 s (Picco -3.5 s); 11/16 and 13/16 cross; Rvs 1.2 per nm of depth.
+  Depth is now resolution-independent and too shallow and late against the held-out data: the actin network gives
+  too little force too late. Next: which network parameters (tethering, capping, nucleation) set the crossing. Next: let the actin network act on the neck (lateral forces into the membrane
+  model), a coat that is not uniformly curved early; runs at >= 200 segments (README, correction 2026-11-18 late).
 - The main model stays at round X (`round-x`, build X4 being checked) until the user asks.
+
+- **Released 2026-11-16 as build X (user: "merge and push", squash the history):** `main` = `039ff44`, Pages commit
+  `ec2ceed`, deploy succeeded, live version matches. See HANDOVER section 6.
+
+## TO. Protein turnover in the whole-cell model (investigation, plan of 2026-11-18)
+
+User (2026-11-18): "I am interested in the idea of protein turnover in the context of the larger model ... maybe
+something related to spatial organization or diffusion dynamics? Start a separate investigation on protein turnover."
+Branch `turnover` (worktree `subprojects/turnover`), plan `investigations/turnover/PLAN.md`. Reads the frozen build X;
+does not change the model. A. proteome turnover: A1 ribosome budget, A2 proteasome budget, A3 synthesis sites to
+destinations with the diffusion model (transit time against lifetime). B. exchange at assemblies: B1 diffusion-limited
+exchange against FRAP/residence times, B2 Brownian dynamics of release and rebinding in crowded assemblies, B3 the
+endocytic patch. Data being collected into `literature/turnover/`.
+
+## ES. Explicit states: the roadmap implemented (branch `explicit-states`, worktree `dev_explicit/`; from 2026-11-18)
+
+User (2026-11-18): "Please start a branch for implementing the roadmap" (roadmap
+`subprojects/turnover/investigations/turnover/ROADMAP_explicit_states.md`).
+- **Phase 2 done (f74ebc0):** mature forms. `pipeline/processing.py` with UniProt processing features (fetched
+  2026-11-18 into `pipeline/data/uniprot_processing/`) and the MetAP rule; 3,874 proteins: 3,237 lose Met1, 303 a signal
+  peptide, 313 a presequence, 126 a propeptide; residues dropped before the bead models are made, masses booked mature.
+- **Phase 1a started (6a819a6):** `pipeline/ribosome_states.py`: decoding 8Z71, transfer 7B7D, translocation 8YLD
+  superposed onto 4V88 (core RMSD 0.43-0.45 nm over ~10,500 CA); checked visually (tRNAs at the interface, eEF3,
+  eEF1A/eEF2). Next: use them for polysome ribosomes at the Cheng 2025 fractions, book tRNAs, eEF1A, eEF2, eEF3.
+  Integration design: stage 0 builds the three entries (beside er_ribosomes.build); stage 1 adds ingredient rows
+  (as er_ribosomes.assign) and books eEF3 (169,000 needed; model 357,000), eEF1A (87,000; 487,000), eEF2 (30,000;
+  106,000) and two tRNAs per state ribosome, and frees the Stm1 of translating ribosomes (only idle 80S keep 4V88's
+  Stm1); stage 3 gives each polysome ribosome a state type through `poly_type` (wc3d.pre_instances already reads it).
+  Check after: clashes of eEF3/eEF1A with neighbouring ribosomes in tight polysomes and disomes.
+- **Phase 1a integrated (0d3123b), test build ES1 running:** `ribosome_states.assign` gives each polysome ribosome a
+  state after RAC decoration; RAC variants per state (6 new library types); s3 books eEF1A, eEF2, eEF3 and 2 tRNAs
+  per state ribosome and places the Stm1 that idle ribosomes cannot hold as free protein. On build X's polysomes the
+  factors fit for 70% of drawn states with padded sphere trees and 81% bead-against-bead (37.0/22.7/13.2% against
+  46.2/28.0/15.8%; idle 27% instead of 10%). The extras are mostly eEF3 (~900 beads per state); the clashes are mostly
+  with the adjacent ribosome on the same mRNA, because polysomes grew around the idle shape with random spins. Now the
+  walk uses the translating envelope (idle 80S + all factors and tRNAs; `polysome.ENVELOPE`). 8Z71's eEF1A is modelled
+  with the rabbit sequence (stands in for yeast eEF1A). ER-docked ribosomes stay idle (limitation).
+- **Test build ES1 (2026-11-18, `runs/ES1_seed0`, commits 0d3123b + 9cf6329 for stage 5; validation complete):**
+  states fit for 96-98% of draws with the envelope walk: decoding 44.2%, transfer 27.3%, translocation 15.5%, idle
+  13.0% of 180,305 polysome ribosomes (build X 182,329); 79,700 eEF1A, 156,900 eEF3, 27,900 eEF2 and 2 tRNAs each
+  booked; 45,800 Stm1 free. Tests: 80S nearest-neighbour median 29.1 nm (X 28.4, cryo-ET 29.4: better); tight polysome
+  fraction 4.6% (X 8.7%, measured 14.5-18.6%: worse) and collided 2.4% (X 3.0%, 5.8%: worse), because random
+  neighbour poses at short linkers rarely leave room for eEF3 (55% of build X's tight pairs clash even bead against
+  bead; sphere-tree resolution makes no difference). Localization: hyperLOPIT mass-weighted placed agreement first fell
+  0.939 -> 0.919 because the state types listed no genes; fixed (0264fd4: composite ribosome types list the 80S genes
+  plus factors; RAC ribosomes were uncredited in build X too): 0.942 dev / 0.902 test (X 0.939 / 0.899). Other tests
+  within 2%.
+  Viewer: state types get ribosome colours (data.ts); the cytoplasm view picks its tile by all 80S types. Screenshots
+  checked (whole cell, cortical ER, cytoplasm). Next for phase 1: tight neighbours in in situ polysome poses
+  (Cheng 2025 / Xie 2024 neighbour transforms, as the 6I7O disome pose), states on ER-docked ribosomes, crediting
+  nascent chains (1b).
+- **2026-11-19, on branch `next` (integration branch: main + explicit-states + turnover; user: "make a new branch
+  that we merge the new stuff into"):**
+  - Polysome walk (c04f229): orientation search per drawn linker 40 -> 3,000 (failure budget 1,200 -> 90,000). The
+    walk had replaced short linkers that clashed with longer ones. Walk alone on build X's cell with the envelope:
+    tight 12.7% (X 8.7%, ES1 4.6%, measured >= 14.5%), 188k placed, ~9 min.
+  - ER-docked ribosomes in the three states (74ae329): state variants of the Ssh1 and Sec61 types; s3 splits their
+    expected copies by the Cheng fractions. Checked visually (translocon in the membrane, factors cytosolic).
+  - Nascent chains, phase 1b (889e688): lengths from codon positions; exit tunnel from 9R9O + traced path (12.2 nm,
+    ~36 residues); emerged parts as unfolded coarse chains (2 residues per bead: data budget); viewer identity. On ES1
+    polysomes: mean 230 aa, 88% beyond the tunnel, 41.5M residues, 99.9% placed. Checked in a slab plot.
+  - Test build ES3 (`runs/ES3_seed0`, 889e688; stage 5 failed on nascent bead steps > 0.635 nm, fixed in b610f26,
+    ES3's stage-3 threads resampled the same way and the run resumed from stage 4: a mixed build): polysome
+    ribosomes 186,140 (X 182,329); tight 12.2% (X 8.7%, measured 14.5-18.6%); collided 2.2% (X 3.0%, 5.8%); states
+    43.5/27.1/15.3% + 14.1% idle; 5,959 ER ribosomes in states; nascent chains mean 231 aa, 43.0M residues, 99.8%
+    placed; web tiles 675 MB (X 615). Localization unchanged (hyperLOPIT 0.943/0.903). Diffusion test RMSE 0.229 (X
+    0.207): all in the nucleus (cytosol predictions +0.2%), whose crowding fit comes from one BD box and varies more
+    between seeds of one build (W4: crowding factor at R_h 5 nm 0.06-0.22) than between builds; to do: pool several
+    nuclear boxes as for the cytosol. Screenshots: nascent chains as teal disordered chains at ribosomes (cytoplasm
+    view); whole cell and cortical ER unchanged in character.
+- **Phase 3 prerequisite done (2026-11-19, turnover 12d376d, `boltz_ub_benchmark/REPORT.md`):** Boltz-2 on 27 PDB
+  ubiquitin conjugates (+4 trimmed variants), bond + potentials + MSA: ubiquitin within 5 A of the PDB pose for 12/27
+  (AF3 13/25 on the shared entries); mono-ubiquitinated substrates only 2/10; the G76-Lys link always formed but as a
+  <= 2 A restraint (median 1.54 A, no OXT), with clashes in 25/155 models; pair ipTM > 0.8 marks reliable poses (40/47
+  within 5 A). Without MSA placement collapses. Use: a conjugate builder on chosen yeast lysines (pose labelled
+  arbitrary unless ipTM > 0.8, clash check, bond relaxed to 1.33 A), ~1.5 GPU-min per site; inputs < ~1,300 tokens.
+- **Phase 3 conjugates built (2026-11-20/21, parallel agent on 4 GPUs; turnover d732567,
+  `investigations/turnover/ub_conjugates/README.md`):** one Boltz-2 model of Ub on its best-supported lysine (most
+  PubMed IDs in the union site table) for every protein with a usable site, in order of degradation load (copies of
+  build ES9_seed0 x Noor 2026 degradation-only rate; total 1,156 degradations/s). 1,487 models (1,439 proteins + 48
+  second sites) cover 88.8% of the load (ceiling 89.1%: 9.9% of the load is on proteins without a known site, 0.9% too
+  large for 24 GB). 118 models (7.9%; 4.9% of the load) are pose predicted (pair ipTM > 0.8), mostly small proteins;
+  the rest put Ub on the right lysine in one arbitrary pose. Not relaxed: G76 C-NZ median 1.76 A (193 < 1.0 A);
+  631/1,487 have a Ub-substrate contact < 2 A. 61 GPU-hours; the ColabFold MSA server set the pace. 663 queued jobs
+  not run (0.3% of the load). Models (516 MB) and MSAs (2.3 GB) on the shared disk only. Next: relax (bond to
+  1.33 A, clashes removed), then place ubiquitinated copies in the structural model in proportion to the load.
+- **Phase 4 in the structural model (2026-11-24, branch `proteasome-states`, worktree `dev_prot/`; 70714b9, MODEL.md
+  6.12):**
+  - **Found:** every proteasome was 4CR2 (one regulatory particle on HALF a core), booked from Complex Portal CPX-2262
+    at stoichiometry 1 for all 33 subunits: ~10,100 particles each missing half their 20S.
+  - **Now:** Ding 2019 particles with complete cores (6J2X resting, 6J2N processing with 6EF3's substrate and
+    ubiquitin), 30S by the core two-fold; 6,054 cores (CP subunits / 2), 9,481 RPs -> 2,627 singly and 3,427 doubly
+    capped; 20% of RPs engaged (Asano 2015, neurons, borrowed), each with a ubiquitin from the free pool. Library
+    entries checked in projections (20S 16 nm, 26S 32 nm, 30S 47 nm; substrate along the ATPase channel).
+  - **Tension (turnover A3, 27213a2):** the ubiquitin-dependent flux (1,023/s) through 20% engaged RPs means 1.9 s per
+    substrate; measured single-turnover times are 10-18 s (Lu 2015, Bard 2019). At those speeds 54-100%+ of RPs would be
+    busy unless most degradation is vacuolar (Christiano 2020). Prediction for in-situ cryo-ET of yeast. Not tuned.
+  - **Test build PS1_seed0 (done 14:05, checked):** 98% of each form placed; no headline result outside the ES9
+    replicate spread; RPN1 nuclear 0.82 (test passes). Screenshot: a 30S with one engaged cap in the nucleoplasm.
+    Held-out Pack 2014 FCS: cytoplasm 212 nM (measured 140-200), nucleus 3,800 nM (830-980): the nuclear share (60%)
+    is about twice what Pack implies; it follows the subunits' CYCLoPs weights. Not tuned. Merged into `next`
+    (3199228).
+  - **Audit for the same error elsewhere (2026-11-24):** for the 1,456 protein-only complexes of build UB1, residues in
+    the bead model / residues booked by mass: median 0.91, none above 1.6 (no structure holds more than is booked); the
+    low ratios are AlphaFold heterodimers and NPC parts that lose disordered regions to the pLDDT trim (known
+    limitation). Curated complexes, chains in the assembly vs booked subunits: FAS, CCT, Pol II, Pma1 match; Pol III
+    +3 chains are its DNA/RNA; Pol I has one subunit twice (15 vs 14, ~2% of its mass); V-ATPase 31 vs 29. Only the
+    proteasome was a real error.
+- **Phase 3 in the structural model (2026-11-22, branch `ub-pool` off `next`, worktree `dev_ub/`). Plan:**
+  1. *Pool (done, 5e51023):* UBI4 was placed as ~22,000 uncleaved 42.8 kDa pentaubiquitin precursors and the model had
+     no free ubiquitin. processing.py now cleaves the ubiquitin fusions (eS31, eL40A/B lose residues 1-76; UBI4 is one
+     ubiquitin); `pipeline/ubiquitin.py` sets total ubiquitin from the supply, 2 per ribosome made with t1/2 2 h
+     (Hanna 2003): ~269,000 (stable: ~526,000; no yeast measurement exists). Nucleus and cytosol at equal
+     concentration (CYCLoPs not used for UBI4: a C-terminal GFP is cleaved off with the last repeat; our reasoning).
+  2. *Held-out check of the weighting (done, turnover 71b3a4a, `ub_occupancy/`):* untreated ubiquitinome of
+     Iesmantavicius 2014 (PRIDE PXD000554): diGly/iBAQ rises with the Noor k_deg, log-log slope 0.99 (0.74-1.24) over
+     813 proteins (1 = conjugates proportional to copies x k_deg; 0 = to copies). Supports load weighting.
+  3. *Conjugates (code done 23aa9f5, 29a5e24; MODEL.md 6.11 0fa5bb7; test build UB1_seed0 queued after the ES9
+     replicates):* chains from Xu 2009's Ub-Ub linkages (~54,000 per cell at the model's protein mass; input).
+     The non-K63 linkages (~84%) as chains of 4 (the minimal proteasome signal, Thrower 2000 EMBO J; length an
+     assumption): ~15,000 chains, ~60,000 ubiquitins taken from the free pool, placed on substrates drawn in
+     proportion to load among the 1,439 proteins with a Boltz model (implied mean time as a conjugate: 15,000 / 1,156
+     per s = ~13 s). K63 chains (~16%; endocytic cargo, ribosomes) not placed: their ubiquitin stays free (gap).
+     Geometry: the Boltz pose of Ub1 on the substrate, Ub2-4 from a K48 di-ubiquitin template superposed step by step
+     (clash-checked), substrate residues with pLDDT < 50 dropped as for AlphaFold monomers. Copies come out of the
+     substrate's monomer pool where there is one, otherwise they are orphan subunits (e.g. excess ribosomal proteins,
+     which are degraded as orphans). Tests: total and K48 linkages are inputs now; held out remain the conjugate
+     proteomes (Kolawa 2013 list, Peng 2003) and the A2 nuclear/cytosolic split.
+     Unit test on ES9's ingredients: 12,518 conjugates of 890 substrates (half from monomer pools, half orphan
+     ribosomal proteins and histones), 47,535 ubiquitins in chains, 221,924 free; implied ~15 s as a conjugate.
+     Templates: 1,098 of 1,226 reach 4 ubiquitins; 90% of links are open conformers (Boltz docks Ub1 by its I44 face,
+     which the closed K48 interface needs); checked in projections (`ubc_check.png` of the session). Viewer: `ubc_*`
+     drawn yellow; structure source "conjugate" (no PDB fetch).
+  4. *Test build UB1_seed0 (2026-11-23, ub-pool 29a5e24, finished 00:56; checked):* stage 1 as the unit test (12,518
+     conjugates of 890 substrates, 47,535 ubiquitins in chains, 221,924 free); placed 12,443 conjugates (99.4%) and
+     221,916 free ubiquitins (one-ubiquitin template, 76 beads); conjugates 92% cytosol, 5% nucleoplasm, 2% nucleolus.
+     All headline validation results within the spread of the three ES9 replicates (no regression); no conjugate among
+     the poorly placed species. Screenshots: cytoplasm with all conjugates highlighted, TDH3 and RPL7A conjugates
+     (fly-to-nearest). Viewer fixes from them (c177767): source badge "Boltz-2 + K48 di-Ub template", no "Load atomic
+     model" for conjugates, free-ubiquitin name. MODEL.md 6.11 updated (9e79ca5). Merged into `next` (ab5c8c0, 2026-11-23).
+
+## AS. Assembly states from SEC-MS; stock-take of 2026-11-25
+
+User (2026-11-25): "zoom out, and take stock ... have a look at [pedrobeltrao/wholecell] ... I also added some cofrac
+data that you could use to estimate occupancies." Overview doc: https://claude.ai/artifact/6kU221wNWgfqHrGGVr7nzg
+- **SEC-MS vs the model (build PS1; data and scripts `pipeline/data/validation/secms_2026-11-24/`):** YPD run, 2,192
+  non-membrane proteins, the user's reference curve: model 30% of copies free vs SEC 17% monomeric (copy-weighted);
+  per protein Spearman 0.15; apparent mass vs model assembly mass Spearman 0.40 (0.33 given monomer mass). Missing:
+  137 annotated homo-oligomers left as monomers (1.2 M copies; no RCSB homo-assembly, no AF dimer: HSP60/HSP10, GDH1,
+  SAH1, HOM2, GLY1, IMD3/4, PRO3, PYC2, RVB1, HSP26); translation factors and co-chaperones bound in SEC. Artefacts:
+  glycosylated wall proteins, FAS (YPD), RPS31 (shared Ub peptides). NaCl/HighGlu runs do not correlate.
+- **wholecell repo review (agent, commit 33601c9):** amphiphysin left-handed frame bug, still in `next` -> fixed on
+  `fix-rotations` (d6d7c9b; asserts added; also pandas-3 NaN in mrna_genes). Worth adopting: SEC shares at the
+  sqrt(k(k-1)) midpoint (k = 2: ~ the user's +1 sigma curve), unmodelled bound share into the diffusion binding term,
+  co-elution gate for heterodimers, stand-in structures for proteins without a model (7,376 copies dropped in PS1),
+  input checksums and worker-count identity test. Held-out SEC available: Swamy 2022, Pang 2020 (shared input cache).
+- **Plan (ranked in the overview doc):** (1) missing homo-oligomers, (2) SEC-set oligomer/heterodimer shares on the
+  dev half, (3) translation factors on ribosomes/mRNA, (4) unmodelled bound share in diffusion, (5) test build with the
+  rotation fix and stand-ins; SEC test half + Swamy 2022 held out.
+- **Round 1 done (2026-11-25, user: "go ahead with the assembly-state round"; branch `assembly-states`, worktree
+  `dev_asm/`, merged with `fix-rotations`):**
+  - Design change: the lab SEC is used whole as an input and Swamy 2022 (Nat Commun 13:4394, PXD028358; fetched from
+    the wholecell inputs dataset, md5 checked) is the held-out test (`validation/secms_test.py`: per-profile quadratic
+    calibration from the lab's calibrants, calibrant proteins excluded). Pang 2020 was not on disk (the review was wrong).
+  - Homolog oligomers (4b2a4b4): 21 proteins (HSP60 14-mer, HSP10 7-mer, GDH1/3 hexamers, SAH1, HOM2, GLY1, ...);
+    15 rejected by the fit gate (PIM1, IMPDH), 87 without a usable homolog assembly. **Held out: share error 0.73 -> 0.28,
+    mass error 0.49 -> 0.20 log10 over 14 measured proteins (adopted).** Exceptions HXK2, ISU1, ARL1 (Swamy: monomeric).
+  - SEC-MS oligomer shares from the lab YPD run (sqrt(2) x monomer cut; k-mers >= 150 kDa; the repo's sqrt(k(k-1))
+    cut fails for large k): 52 oligomers split, 575,000 copies back to monomers. **Held out: worse (share error
+    0.22 -> 0.31 over 32): not adopted (9d195b3, secms.ON = False).** The sparse YPD run calls THS1, ADE3, MIS1, ARO2,
+    HSP104, MSD1 nearly monomeric where Swamy sees 80-100% assembled.
+  - Test build AS1 (both on): no headline result outside the replicate spread; screenshots HSP60 14-mer (matrix), GDH1
+    hexamer. Global Swamy scores unchanged (0.28 mass Spearman; ~70 of 2,447 proteins changed). AS2 (homologs only,
+    done 2026-11-26 00:16): no headline result outside the replicate spread; Rvs dimers 138 (141 before the rotation fix;
+    screenshot: on the tube's outer face). Merged into `next` (cb1c8b9); Swamy test in validate_all (4f7bbc3). Next: partner binding (translation factors, co-chaperones), where most of the gap to Swamy's 0.79 is.
+
+## EC. Endocytosis as a use case of the structural model (from 2026-11-19, branch `next`)
+
+User (2026-11-19): "maybe start expanding the effort on the endocytosis modeling. It would be a really nice usecase for
+our model." Two tracks: the physics of the cycle (sim-endocytosis, a parallel agent: Rvs recruitment, scission, depth,
+the membrane-rigidity threshold) and the cycle inside the structural model (here).
+- **Sites at stages of the cycle (742b9ab, f2ddacb, 70413a2, 696c147; `pipeline/endo_stages.py`):** every late site gets
+  an age (uniform over -25..+5.8 s, steady state); depth, actin, Sla2/Sla1/End3, Las17/Myo5 (base rings, Mund 2018) and
+  Rvs follow from Picco 2015's average trajectories; released vesicles after scission carry the coat inside the actin
+  network; ribosome exclusion only where actin has grown. Rate from Kozak & Kaksonen 2022 (Sla1 density 0.541/um2 over
+  23.2 s): 1.06 events/s in the G1 cell: 33 late sites, 11 with actin, 3 tubes > 10 nm, 6 vesicles, ~30 early sites
+  (counted, not built). Tests (held out): Abp1/Sla1 0.54 (Pedersen 2020: 0.56-0.63); actin patches 11 (fixed cells
+  17-22). Site counts by marker and their sources: `literature/endocytosis/site_counts/` (83 rows, quotes checked).
+- Test builds: ES7 (late sites, vesicles, rings; stage 5 failed on the ring group's region, fixed 80d31ef, resumed):
+  coat placed only 465/1,083 Sla1 on flat sites (tip dome too small) -> coat disk of 45 nm on flat sites (b793e0c).
+  ES8 (early sites with Ede1/Syp1 disks, coat disks; c8a367a, then geometry rerun with relaxed spacing for sites
+  without actin, a27880b: mixed build): 63/63 sites; Sla1/Ede1 0.49 (0.44), Abp1/Sla1 0.54 (0.56-0.63); all coat,
+  ring and early-coat copies placed; Rvs 141/433 (short tubes at Rvs ages: the curves' timing and the coat movement
+  disagree with the ~50 nm Rvs onset of Kukulski 2012). Boeke 2014 test: Ede1/Syp1 are inputs (c8a367a), spearman
+  0.85 over 16. Tight polysomes 12%, diffusion RMSE 0.226. Screenshots checked (whole cell, PM face-on, actin patch).
+- **2026-11-20 (user: "Please continue on the suggested points"):**
+  - Point 2, simulated shapes: the coupled cycle's tubes (32 runs) have a ~10 nm midplane radius at every depth and a
+    ~14 nm mouth: within the measured tip radius the primitive already uses (11.6 +- 2.6 nm). A cross-check, no change.
+  - Rvs per site from depth (1.2 dimers/nm beyond 30 nm, from the coupled cycle; bfe4260): the simulation feeds the
+    snapshot.
+  - Point 4, fusion: vesicles in transit (`pipeline/endo_transit.py`, f36e365): the transit simulation runs in the
+    build's geometry (Brownian, docking at 2/s within 30 nm of every third cisterna; the rate reproduces Day 2018's
+    66% within 2 min, an input) and fills the snapshot with rate x mean transit time of them: ~127 in the G1 cell
+    (mean 120 s), median 240 nm below the PM, 1.8% of the PM's area. New class C_EVES for released and transiting
+    vesicles (PM membrane, lumen outside the cell); viewer shader and label code updated. Prediction: a G1 cell holds
+    ~100-130 free endocytic vesicles (if docking is first-order, Day 2018's 66% within 2 min alone gives ~120).
+  - Point 4, initiation: covered by the stage model's early sites (Ede1/Syp1 disks, early phase 28 s); a molecular
+    model of Ede1 condensation is not attempted. Recycling of coat proteins is the steady-state free pool.
+  - Points 1 and 3 (actin force deficit, scission): a parallel physics agent (sim-endocytosis).
+  - Test build ES9 (all of the above) running.
+- **2026-11-22: physics round 2 (parallel agent, sim-endocytosis 8c27798..fbcb7c7; README result 9;
+  `processes/cycle/NOTES_2026-11-20.md`):**
+  - Point 1, the actin force deficit is a threshold: crossing the ~145 pN barrier at ~21 nm is a switch in G-actin,
+    capping, branching, tether lifetime and the nucleation layer (twofold change: ~0/8 to 8/8 cross; 112 runs); the
+    defaults sit just above it (11-13/16). Runs that cross reach a median 105 nm (measured 100-150 nm). Myo5 as a motor
+    does not help. Mutant directions agree, held out: bbc1-delta deeper (Picco 2018), arp2/arp3 mutants stall (Martin
+    2005), aim21-delta deeper (Lamb 2024). Confirmed at 280 segments.
+  - Point 3, scission: membrane friction (Simunovic 2017) as new membrane routed into the coat-sleeve junction cuts
+    1/8, 4/8, 6/8 at f = 0.25/0.5/1.0 (0/16 without); softening the junction does nothing; timing differs by ~2.5 s
+    between 200 and 280 segments; vesicles 1,300-2,060 nm2 vs 6,380 measured, because the model's tube and head are
+    too narrow (a property of the base membrane model). Adopted stand-in: f = 0.5. Next: the coated tip's width.
+  - In the structural model nothing changes: depths come from Picco 2015's averages and Rvs from depth (bfe4260). A
+    per-site crossing outcome (stalled sites at ~20 nm) would need a measured stall share in wild type; not added.
+  - ES9 (f36e365) finished: 63/63 sites, 126 vesicles in transit, Abp1/Sla1 0.54, Sla1/Ede1 0.49, Boeke spearman 0.85,
+    diffusion RMSE ~0.22; screenshots checked. Seed replicates ES9_seed1/2 running on the new node (eu-g6-042).
+- **2026-11-25: physics round 5 (sim-endocytosis 4ef848b, 41b0a3f; README result 12):** turgor snap of a softer bare
+  membrane, 25-40 kT, deletion and wild type, 128 runs: cuts only as a coated bud pinching off at 23-28 nm (vesicles
+  3.6x too small), identical in wild type and deletion (Rvs not yet bound), nothing beyond 30 nm. No window; excluded.
+  After five rounds: no scission mechanism representable in the axisymmetric quasi-static model; next would need actin
+  forces on the tube/neck or non-axisymmetric necking (model extensions).
+- **2026-11-24: physics round 4 (parallel agent, sim-endocytosis 3216813..a00bc2f; README result 11):** two Rvs-dependent
+  scission candidates, 96 coupled runs. A line tension at the foot (measured < 1 pN) does not cut; the neck closes only
+  at 16-32 pN after Rvs leaves. Rvs leaving (1-4 s) does not cut (~5 nm neck). Only release + a persistent 32 pN domain
+  cut, 1/8 per resolution. Both need Rvs, yet ~70% of rvs167-delta events still cut (Menon 2022): excluded. Round 5
+  (running): turgor snapping of a softer bare membrane at the foot, scanned over rigidity, deletion first.
+- **2026-11-23: physics round 3 (parallel agent, sim-endocytosis 6b3e1de..8fcc9c6; README result 10):** the vesicles
+  were small because round 2's friction rule cut at 40-50 nm; a cut at the foot of a 100-150 nm tube gives the measured
+  area (median 6,540-6,820 nm2 against 6,380), so the tube width is right. Simunovic 2017's measured friction
+  coefficients give only 1e-4 to 7e-3 pN/nm at yeast sleeve lengths and coat speeds (closing the neck needs ~8.6), and
+  no bare band of 10-30 nm closes the neck even at 12 pN/nm: friction scission withdrawn (round 2's fixed fraction had
+  no physical basis). rvs deletion: no cut, 1/13 retracts (measured ~30% retract, the rest cut at ~50 nm). The model
+  has no scission mechanism; the deletion phenotype is the check for the next candidate (Rvs-dependent lipid boundary
+  at the tube foot, or a pinch released when Rvs leaves).
+- **2026-11-23: ES9 replicates done** (seeds 0-2; MODEL.md 9.2 on `next`, 882dece; `validation/replicates.py`): 1,656 of
+  3,148 numeric results identical; headline results vary < 1% (ribosomes, polysomes, localization, diffusion), more in
+  Hi-C P(s) (-0.96 to -1.14), SUP53 to the nucleolus (385-760 nm) and the vesicles in transit (102-126; docked within
+  2 min 0.64-0.72 against the 0.66 input). In chains 0.80 (measured 0.82-0.85).
 
 ## Y. Later: outstanding items after round X (recorded 2026-11-16 at the user's request to wrap up)
 

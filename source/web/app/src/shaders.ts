@@ -732,7 +732,7 @@ fn memSdfs(p: vec3f) -> Mem {
   m.d[2] = d;
   m.d[1] = 1e9; m.d[3] = 1e9; m.d[4] = 1e9; m.d[6] = 1e9; m.d[7] = 1e9; m.d[8] = 1e9;
   if (fields[0] > 1.5) { m.d[3] = fieldSdf(p, 1u); }
-  var im = 1e9; var cr = 1e9; var eis = 1e9;
+  var im = 1e9; var cr = 1e9; var eis = 1e9; var ves = 1e9;
   let o0 = gridOff[cell]; let o1 = gridOff[cell + 1u];
   for (var k = o0; k < o1; k++) {
     let pr = prims[gridIdx[k]];
@@ -748,9 +748,10 @@ fn memSdfs(p: vec3f) -> Mem {
     else if (c == 3u) { m.d[7] = min(m.d[7], dd); }
     else if (c == 1u) { m.d[8] = min(m.d[8], dd); }
     else if (c == 8u) { eis = min(eis, dd); }
+    else if (c == 10u) { ves = min(ves, dd); }      // endocytic vesicles: plasma membrane, lumen outside (cell3d.C_EVES)
   }
   let K = 8.0; let hh = max(K - abs(m.d[0] - eis), 0.0) / K;      // eisosome furrows: smooth union (cell3d.EIS_K)
-  m.d[0] = min(m.d[0], eis) - hh * hh * K * 0.25;
+  m.d[0] = min(min(m.d[0], eis) - hh * hh * K * 0.25, ves);
   m.matrix = max(im, -cr);
   m.d[5] = -m.matrix;
   return m;

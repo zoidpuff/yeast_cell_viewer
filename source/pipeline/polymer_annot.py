@@ -8,7 +8,8 @@ _stage2, raw instances then pre-placed ones, sorted stably by type and region):
                  nucleotides of the piece counted from the end its part is measured from
   DNA chains     chromosome and bp range of linkers between measured nucleosome dyads and of the DNA through Pol II
                  (between its two flanking nucleosomes); nucleosomal rDNA, active rRNA genes and mtDNA by kind only
-  extra chains   nascent Pol II transcripts: chromosome and bp of their polymerase
+  extra chains   nascent Pol II transcripts: chromosome and bp of their polymerase; nascent protein chains (code 9):
+                 transcript of their ribosome's mRNA and the chain's length in residues
   instances      nucleosomes (chromosome, dyad bp), rDNA nucleosomes, polysome ribosomes (transcript, rank from the 5'
                  end), engaged Pol II (chromosome, bp)
 Transcripts are the placed polysome mRNAs (in mrna.place chain order) followed by the free mRNAs (threads of kind 0),
@@ -192,8 +193,15 @@ def write(out_dir, pre, tiles, pl, pre_tile, pre_type, pre_reg, log=print, check
         else:
             l_rec[j] = (s, 12 if s in (1, 2) else 0, 0, 0)
     x_rec = np.zeros((len(pl["extra_src"]), 3), np.int64)
+    if "nascent_ribo" in pre:   # transcript index of each polysome chain (mrna.place order: placed chains, sorted)
+        chain_tx = {int(c): k for k, c in enumerate(np.unique(pre["poly_chain"]))}
     for j, (s, i, a, b) in enumerate(pl["extra_src"]):
-        x_rec[j] = (0, *ploc[rna_pol[i]]) if s == 0 else (s, 0, 0)
+        if s == 0:
+            x_rec[j] = (0, *ploc[rna_pol[i]])
+        elif s == 9:
+            r = int(pre["nascent_ribo"][i]); x_rec[j] = (9, chain_tx[int(pre["poly_chain"][r])], int(pre["nascent_aa"][r]))
+        else:
+            x_rec[j] = (s, 0, 0)
     # instances with a record: global pre index -> (code, a, b)
     off, o = {}, 0
     for k, _ in wc3d.PRE_GROUPS:
@@ -223,13 +231,13 @@ def write(out_dir, pre, tiles, pl, pre_tile, pre_type, pre_reg, log=print, check
     mt, lt, xt = (pl[k] for k in ("mrna_tile", "link_tile", "extra_tile"))
     m_by, l_by, x_by = ({int(t): np.where(a == t)[0] for t in np.unique(a[a >= 0])} for a in (mt, lt, xt))
     done, nbytes = [], 0
-    for ti in sorted(set(m_by) | set(l_by) | set(loc)):
+    for ti in sorted(set(m_by) | set(l_by) | set(x_by) | set(loc)):
         t = tiles[ti]
         r = np.load(f"{RAW}/{t3.tile_name(t)}.npz")
         n_raw_m = int((np.diff(r["mrna_off"]) >= 2).sum())        # packer mRNA threads (none since gene-specific mRNAs)
         xi = x_by.get(ti, np.zeros(0, np.int64))
         d = dict(m=[None] * n_raw_m + m_rec[m_by.get(ti, [])].tolist(), l=l_rec[l_by.get(ti, [])].tolist(),
-                 x=x_rec[xi].tolist() if (x_rec[xi, 0] == 0).any() else [], i=[])
+                 x=x_rec[xi].tolist() if np.isin(x_rec[xi, 0], (0, 9)).any() else [], i=[])
         if loc.get(ti) is not None:
             L_ = loc[ti][np.argsort(loc[ti][:, 0])]
             d["i"] = [[int(lc), *map(int, recs[int(g)])] for lc, g in L_]

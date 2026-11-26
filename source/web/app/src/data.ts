@@ -104,6 +104,8 @@ export function paletteArray(): Float32Array {
 
 export const SPECIAL: Record<string, { c0: string; c1?: string; cls: string }> = {
   ribosome_80S: { c0: '#EE9BC0', c1: '#C9558F', cls: 'ribosome' },
+  // substrates carrying a ubiquitin chain (ubiquitin.py, ubc_<gene>): one colour for substrate and chain
+  ubc: { c0: '#F2C14E', cls: 'complex' },
   tRNA: { c0: '#E27FA8', c1: '#E27FA8', cls: 'tRNA' },
   nucleosome: { c0: '#F4B26A', c1: '#E07636', cls: 'nucleosome' },
   NPC: { c0: '#3E9C9A', cls: 'NPC' },
@@ -112,6 +114,11 @@ export const SPECIAL: Record<string, { c0: string; c1?: string; cls: string }> =
   PolIII: { c0: '#9A72B8', c1: '#9A72B8', cls: 'polymerase' },
   FAS: { c0: '#8B88C9', cls: 'complex' },
   proteasome_26S: { c0: '#8B88C9', cls: 'complex' },
+  proteasome_26S_eng: { c0: '#8B88C9', cls: 'complex' },
+  proteasome_30S: { c0: '#8B88C9', cls: 'complex' },
+  proteasome_30S_re: { c0: '#8B88C9', cls: 'complex' },
+  proteasome_30S_ee: { c0: '#8B88C9', cls: 'complex' },
+  proteasome_20S: { c0: '#8B88C9', cls: 'complex' },
   CCT: { c0: '#8B88C9', cls: 'complex' },
   F_actin: { c0: '#E0893A', c1: '#E0893A', cls: 'actin' },
   Arp23: { c0: '#D9534F', c1: '#D9534F', cls: 'actin' },
@@ -135,6 +142,19 @@ export const SPECIAL: Record<string, { c0: string; c1?: string; cls: string }> =
   ribosome_80S_Ssh1: { c0: '#EE9BC0', c1: '#C9558F', cls: 'ribosome' },
   ribosome_80S_RAC: { c0: '#EE9BC0', c1: '#C9558F', cls: 'ribosome' },
   ribosome_80S_Sec61: { c0: '#EE9BC0', c1: '#C9558F', cls: 'ribosome' },
+  // translating ribosomes in their functional states (ribosome_states.py); factors drawn with the r-proteins
+  ribosome_80S_Ssh1_decoding: { c0: '#EE9BC0', c1: '#C9558F', cls: 'ribosome' },
+  ribosome_80S_Ssh1_transfer: { c0: '#EE9BC0', c1: '#C9558F', cls: 'ribosome' },
+  ribosome_80S_Ssh1_translocation: { c0: '#EE9BC0', c1: '#C9558F', cls: 'ribosome' },
+  ribosome_80S_Sec61_decoding: { c0: '#EE9BC0', c1: '#C9558F', cls: 'ribosome' },
+  ribosome_80S_Sec61_transfer: { c0: '#EE9BC0', c1: '#C9558F', cls: 'ribosome' },
+  ribosome_80S_Sec61_translocation: { c0: '#EE9BC0', c1: '#C9558F', cls: 'ribosome' },
+  ribosome_80S_decoding: { c0: '#EE9BC0', c1: '#C9558F', cls: 'ribosome' },
+  ribosome_80S_decoding_RAC: { c0: '#EE9BC0', c1: '#C9558F', cls: 'ribosome' },
+  ribosome_80S_transfer: { c0: '#EE9BC0', c1: '#C9558F', cls: 'ribosome' },
+  ribosome_80S_transfer_RAC: { c0: '#EE9BC0', c1: '#C9558F', cls: 'ribosome' },
+  ribosome_80S_translocation: { c0: '#EE9BC0', c1: '#C9558F', cls: 'ribosome' },
+  ribosome_80S_translocation_RAC: { c0: '#EE9BC0', c1: '#C9558F', cls: 'ribosome' },
   // ribosome assembly intermediates: assembly factors and r-proteins in coral, pre-rRNA as rRNA
   preribo_90S: { c0: '#EF9A7E', c1: '#C9558F', cls: 'pre-ribosome' },
   preribo_60S_nucleolar: { c0: '#EF9A7E', c1: '#C9558F', cls: 'pre-ribosome' },
@@ -202,7 +222,7 @@ export async function loadLibrary(progress: (msg: string, f: number) => void): P
       cu[8 * c + 4] = b0; cu[8 * c + 5] = n;
       c++;
     }
-    const sp = SPECIAL[t.id] ?? (t.id.startsWith('tRNA_') ? SPECIAL.tRNA : undefined);
+    const sp = SPECIAL[t.id] ?? (t.id.startsWith('tRNA_') ? SPECIAL.tRNA : t.id.startsWith('ubc_') ? SPECIAL.ubc : undefined);
     const isPDB = t.src === 'PDB';
     tu[16 * ti + 0] = t.bo; tu[16 * ti + 1] = t.nb; tu[16 * ti + 2] = c0; tu[16 * ti + 3] = c - c0;
     tu[16 * ti + 4] = t.so; tu[16 * ti + 5] = t.sn;

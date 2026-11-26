@@ -45,7 +45,7 @@ $PY silent_chromatin_test.py > /dev/null 2>&1
 $PY er_ribosome_density.py | grep -E '"per_um2"'
 $PY literature_checks.py
 $PY copy_numbers.py > /dev/null
-log "diffusion sweeps of this build, 8 cytosol boxes pooled (simgpu/sweeps_pooled.py)"
+log "diffusion sweeps of this build, 8 cytosol and 6 nucleoplasm boxes pooled (simgpu/sweeps_pooled.py)"
 (cd ../simgpu && flock "$GPU_LOCK" $PY sweeps_pooled.py) || echo "sweeps_pooled failed: diffusion uses the copied sweeps"
 $PY diffusion.py > /dev/null
 $PY anchors.py > /dev/null
@@ -54,6 +54,7 @@ $PY placement_checks.py
 $PY vacuole_surface.py > /dev/null || echo "vacuole_surface failed"
 $PY membrane_proteomics.py > /dev/null || echo "membrane_proteomics failed"
 $PY metabolism.py > /dev/null || echo "metabolism failed"
+$PY secms_test.py "$WORK" > /dev/null || echo "secms_test failed"     # held-out Swamy 2022 SEC-MS vs assembly states
 log "negative control: no condensate in the log-phase cytosol (mean-field mixture, validation/cond_test.py)"
 mkdir -p "$WORK/condensates"
 $PY cond_test.py > "$WORK/condensates/cond_test.log" 2>&1 || echo "cond_test failed (see $WORK/condensates/cond_test.log)"

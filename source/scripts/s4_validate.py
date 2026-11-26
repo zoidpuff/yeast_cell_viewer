@@ -71,6 +71,25 @@ def rabl_check(pre, cell):
                 telomere_spb_distance_vs_arm_length_spearman=float(spearmanr(arm, np.linalg.norm(last - spb, axis=1))[0]))
 
 
+def endo_summary(cell):
+    """endocytic sites at stages of the cycle (endo_stages): counts per marker against snapshot data
+    (site_counts/site_counts.tsv). The model has no released vesicles (t > 0), which the measured counts include."""
+    t = cell.d.get("endo_t")
+    if t is None:
+        return None
+    import endo_stages as es
+    t = np.asarray(t, float)
+    has = {g: np.array([es.n_at(g, x) >= 1 for x in t]) for g in ("SLA1", "ABP1", "MYO5", "RVS167", "EDE1")}
+    act = np.array([es.n_at("ACT1", x) >= es.ACTIN_MIN for x in t]); dep = np.array([es.depth_at(x) for x in t])
+    sla1 = max(int(has["SLA1"].sum()), 1)
+    return dict(sites=int(len(t)), sla1=int(has["SLA1"].sum()), abp1=int(has["ABP1"].sum()), myo5=int(has["MYO5"].sum()),
+                rvs167=int(has["RVS167"].sum()), actin_patches=int(act.sum()), invaginated_10nm=int((dep > 10).sum()),
+                abp1_over_sla1=float(has["ABP1"].sum() / sla1), pedersen2020_abp1_over_sla1=[0.56, 0.63],
+                ede1=int(has["EDE1"].sum()), sla1_over_ede1=float(has["SLA1"].sum() / max(int(has["EDE1"].sum()), 1)), pedersen2020_sla1_over_ede1=0.44,
+                karpova1998_planade2019_actin_patches_per_cell=[17, 22],
+                note="sites placed in the geometry (endo_t); released vesicles count as sites, as in the measured counts")
+
+
 def main():
     tiles = canonical_tiles()
     cell = c3.Cell.load(f"{C.W3D}/geometry.json")
@@ -296,7 +315,14 @@ def main():
         tropomyosin_dimers=int(len(pre["tpm_pos"])) if "tpm_pos" in pre else None,
         actin_patches=dict(n=int(len(np.unique(pre["pat_id"]))), by_type={str(lp["ids"][t]): int((pre["pat_type"] == t).sum()) for t in np.unique(pre["pat_type"])})
                       if "pat_pos" in pre else None,
-        er_ribosomes={str(lp["ids"][t]): int((TY == t).sum()) for t in range(len(lp["ids"])) if str(lp["ids"][t]).startswith("ribosome_80S_")},
+        er_ribosomes={str(lp["ids"][t]): int((TY == t).sum()) for t in range(len(lp["ids"])) if str(lp["ids"][t]).startswith(("ribosome_80S_Sec61", "ribosome_80S_Ssh1"))},
+        endocytic_sites=endo_summary(cell),
+        endocytic_vesicles_in_transit=json.load(open(f"{C.W3D}/endo_transit.json")) if os.path.exists(f"{C.W3D}/endo_transit.json") else None,
+        nascent_chains=dict(n=int(len(pre["nascent_aa"])), mean_aa=float(pre["nascent_aa"].mean()),
+                            median_aa=float(np.median(pre["nascent_aa"])), beyond_tunnel=float((pre["nascent_aa"] > 36).mean()),
+                            residues_M=float(pre["nascent_aa"].sum() / 1e6), von_der_haar_2008_active_ribosomes=186000)
+                       if "nascent_aa" in pre else None,
+        ribosome_types={str(lp["ids"][t]): int((TY == t).sum()) for t in range(len(lp["ids"])) if str(lp["ids"][t]).startswith("ribosome_80S")},
         placed_fraction_total=float(reg_tab.placed.sum() / reg_tab.requested.sum()),
         placed_fraction_of_inventory=float(reg_tab.placed.sum() / reg_tab.expected.sum()) if "expected" in reg_tab else None,
         placed_fraction_outside_mitochondria=frac_nonmito,

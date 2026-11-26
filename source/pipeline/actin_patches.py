@@ -169,10 +169,11 @@ def _quat(Rm):
     return np.array([q[3], q[0], q[1], q[2]])
 
 
-def place(cell, lp, n_actin, n_arp_max, n_cp_max, obstacles=None, seed=41, log=print, sites=None):
+def place(cell, lp, n_actin, n_arp_max, n_cp_max, obstacles=None, seed=41, log=print, sites=None, targets=None):
     """patches using up to n_actin actin subunits (and at most n_arp_max Arp2/3 / n_cp_max capping proteins);
     sites: endocytic sites [(point 17.5 nm inside the PM on the invagination axis, outward normal)], used in order
-    (None: random cortical sites)"""
+    (None: random cortical sites); targets: actin subunits wanted per site (endo_stages; None: ACTIN_PER_PATCH each);
+    sites below endo_stages.ACTIN_MIN get no patch"""
     geo = json.load(open(GEOM_F)); hel = json.load(open(f"{LIB}/{ACTIN}_helix.json"))
     phi, rise, r0 = np.radians(hel["phi_deg"]), hel["rise"], hel["r0"]
     S = (_rz(phi), _rz(phi) @ np.array([r0, 0, 0]) - np.array([r0, 0, 0]) + np.array([0, 0, rise]))   # next subunit (barbed)
@@ -229,17 +230,23 @@ def place(cell, lp, n_actin, n_arp_max, n_cp_max, obstacles=None, seed=41, log=p
     used = {ACTIN: 0, ARP23: 0, CP: 0}
     npatch = 0
     queue = list(sites) if sites is not None else None
+    tq = list(targets) if targets is not None else None
     skipped = 0
-    while used[ACTIN] + ACTIN_PER_PATCH * 0.5 <= n_actin and npatch < 400:
+    while (tq is not None or used[ACTIN] + ACTIN_PER_PATCH * 0.5 <= n_actin) and npatch < 400:
+        want_site = ACTIN_PER_PATCH
         if queue is not None:
             if not queue:
                 break
             site, n = (np.asarray(x, np.float64) for x in queue.pop(0))
+            if tq is not None:
+                want_site = float(tq.pop(0))
+                if want_site < 100 or used[ACTIN] + 0.5 * want_site > n_actin:
+                    continue
         else:
             site, n = find_site()
         if site is None:
             break
-        target = min(ACTIN_PER_PATCH, n_actin - used[ACTIN])
+        target = int(min(want_site, n_actin - used[ACTIN]))
         G2 = p3.grid_new(glo, ghi, H, int(target * 1.6) * len(sub[ACTIN][1]) + 50000, (int(target * 1.6) * len(sub[ACTIN][1]) + 50000) * 14)
         items = []                      # (lib, pose, spheres)
         fils = []                       # (subunit poses, filament id) for branching
@@ -316,7 +323,7 @@ def place(cell, lp, n_actin, n_arp_max, n_cp_max, obstacles=None, seed=41, log=p
                 fils.append(f)
         # dendritic branching
         tries = 0
-        while n_act < target and fils and tries < 30 * ACTIN_PER_PATCH // CAP_LEN[0]:
+        while n_act < target and fils and tries < 30 * max(target, ACTIN_PER_PATCH) // CAP_LEN[0]:
             tries += 1
             if used[ARP23] + sum(1 for x in items if x[0] == ARP23) >= n_arp_max:
                 break

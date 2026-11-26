@@ -16,7 +16,7 @@ def pre_regions(pre):
     """region code per pre-placed instance, in wc3d.pre_instances order"""
     nucl = t3.REGION_NAMES.index("nucleolus")
     fixed = {"npc": we.R_NPC, "nuc": we.R_NUCLEOSOME, "poly": t3.R_CYTO, "act": t3.R_CYTO, "tpm": t3.R_CYTO, "pat": t3.R_CYTO,
-             "atp": t3.REGION_NAMES.index("mem_MITO_IM"), "eis": t3.REGION_NAMES.index("mem_PM"), "cvt": t3.R_CYTO, "pol2": t3.R_NUCP, "nvj": t3.R_CYTO, "rvs": t3.R_CYTO, "coat": t3.R_PM_PERI, "mcc": t3.REGION_NAMES.index("mem_PM"), "kt": t3.R_NUCP, "mcm": t3.R_NUCP, "orc": t3.R_NUCP, "tf": t3.R_NUCP, "rnp": t3.R_CYTO, "kto": t3.R_NUCP, "spb": t3.R_CYTO, "lm": t3.R_NUCP, "kap": t3.REGION_NAMES.index("NE_pore_NPC"), "rpol": nucl, "r90": nucl, "rnuc": we.R_NUCLEOSOME}
+             "atp": t3.REGION_NAMES.index("mem_MITO_IM"), "eis": t3.REGION_NAMES.index("mem_PM"), "cvt": t3.R_CYTO, "pol2": t3.R_NUCP, "nvj": t3.R_CYTO, "rvs": t3.R_CYTO, "coat": t3.R_PM_PERI, "mcc": t3.REGION_NAMES.index("mem_PM"), "kt": t3.R_NUCP, "mcm": t3.R_NUCP, "orc": t3.R_NUCP, "tf": t3.R_NUCP, "rnp": t3.R_CYTO, "kto": t3.R_NUCP, "spb": t3.R_CYTO, "lm": t3.R_NUCP, "kap": t3.REGION_NAMES.index("NE_pore_NPC"), "rpol": nucl, "r90": nucl, "rnuc": we.R_NUCLEOSOME, "ring": t3.R_PM_PERI}
     return np.concatenate([pre[f"{k}_reg"].astype(np.int64) if f"{k}_reg" in pre else np.full(len(pre[f"{k}_pos"]), fixed[k])
                            for k, _ in wc3d.PRE_GROUPS if f"{k}_pos" in pre])
 
@@ -164,6 +164,13 @@ def polymer_lists(pre, tindex, log=print):
                     b = min(O_[i + 1], a + MRNA_PIECE)
                     if b - a >= 2:
                         extra.append(P_[a:b]); extra_kind.append(kind); xsrc.append((kind, i, a - O_[i], b - O_[i]))
+    if "nascent_pts" in pre:   # nascent chains: drawn as disordered protein chains (kind 5), identity code 9
+        P_, O_ = pre["nascent_pts"].astype(np.float64), pre["nascent_off"]
+        for i in range(len(O_) - 1):
+            for a in range(O_[i], O_[i + 1], MRNA_PIECE):
+                b = min(O_[i + 1], a + MRNA_PIECE)
+                if b - a >= 2:
+                    extra.append(P_[a:b]); extra_kind.append(5); xsrc.append((9, i, a - O_[i], b - O_[i]))
     extra_tile = np.array([tile_of(p[len(p) // 2]) for p in extra], np.int64)
     log(f"mRNA pieces {len(mrna)} ({(mrna_tile < 0).sum()} outside tiles); extra polylines {len(extra)} ({(extra_tile < 0).sum()} outside tiles)")
     zn = np.load(f"{we.LIB}/nucleosome.npz")
@@ -324,11 +331,12 @@ def bookmarks(tiles, ids, cell, labvol):
     unit = lambda v: np.asarray(v, float) / np.linalg.norm(v)
     perp = lambda a, hint=(0.3, 0.5, 0.81): unit(np.cross(a, hint))
     geo = json.load(open(f"{C.W3D}/geometry.json"))
-    li = {k: ids.index(k) for k in ["Pma1_hexamer", "ribosome_80S", "nucleosome", "NPC"]}
+    li = {k: [ids.index(k)] for k in ["Pma1_hexamer", "ribosome_80S", "nucleosome", "NPC"]}
+    li["ribosome_80S"] = [j for j, k in enumerate(ids) if k.startswith("ribosome_80S")]     # all 80S types (states, RAC, ER)
     tcount = {k: np.zeros(len(tiles), int) for k in li}
     for i, t in enumerate(tiles):
         ty = np.load(f"{C.WEB_TMP}/{t3.tile_name(t)}.npz")["types"]
-        for k, v in li.items(): tcount[k][i] = (ty == v).sum()
+        for k, v in li.items(): tcount[k][i] = np.isin(ty, v).sum()
     lv = labvol.values; lcol = list(labvol.columns)
     tc = lambda i: np.array(tiles[i], float) * 200 + 100
     G = cell.G; cn = G[3:6]

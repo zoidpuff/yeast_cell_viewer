@@ -14,7 +14,7 @@ densities and limitations) is under <a href="#" id="aboutToModel" style="color:#
 <li><b>35.8 million macromolecule instances (most multi-chain assemblies), 5,615 molecular species.</b> Protein abundances are from the PaxDb integrated dataset rescaled to
 5.0 pg of protein per cell (measured 4–6 pg), 7.8 × 10⁷ protein molecules in a 42 µm³ cell. There are 301,000 80S ribosomes, 28,000 pre-ribosomes, 3.3 million tRNAs, 78,000 nucleosomes and 117 nuclear pore complexes.</li>
 <li><b>Structures.</b> 55% of protein mass is drawn from PDB entries. These include the ribosome 4V88, nuclear pore 7N9F,
-nucleosome 1ID3, 26S proteasome 4CR2, FAS 2UV8, Pol I/II/III, V-ATPase 6O7V, Pma1 7VH5, CCT, about 100 further Complex Portal
+nucleosome 1ID3, 26S and 30S proteasomes 6J2X (resting) and 6J2N (processing a substrate, with substrate and ubiquitin from 6EF3), FAS 2UV8, Pol I/II/III, V-ATPase 6O7V, Pma1 7VH5, CCT, about 100 further Complex Portal
 complexes with a yeast PDB assembly (e.g. phosphofructokinase, eIF2/eIF3, the mitochondrial ribosome, mediator, exosome, snoRNPs with
 their RNA) and 133 homo-oligomers. Membrane complexes (ATP synthase, respiratory complexes II-IV, Sec translocon, OST, EMC, glucan
 synthase, flippases, ...) are oriented in their membrane automatically from UniProt transmembrane and topology annotations.

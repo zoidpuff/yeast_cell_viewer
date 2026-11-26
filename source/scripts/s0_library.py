@@ -48,6 +48,9 @@ def main():
             fetch(r.pdb)
             n, ns, rmax = bs.process_complex(r.ing_id, r.pdb, pma1_tm)
             log(f"complex {r.ing_id:16s} {r.pdb}: {n} beads, {ns} spheres, radius {rmax:.1f} nm")
+        import proteasome_states as PS
+        if PS.ON:      # complete cores, 26S/30S, resting and engaged (replaces the half-core 4CR2 entry)
+            PS.build(log=log)
     if "af" in only:
         res, missing = bs.process_all_af(ing, topo)
         err = {k: v[1] for k, v in res.items() if v[0] == "ERR"}

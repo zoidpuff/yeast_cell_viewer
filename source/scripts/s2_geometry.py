@@ -16,7 +16,19 @@ def main():
         shapes = cellshape.build(geo, np.random.default_rng(11), log=log)
     import actin_patches
     fa = json.load(open(F_ACTIN_JSON))                       # one endocytic invagination per actin patch (s3)
-    cell = c3.build(geo, seed=11, log=log, shapes=shapes, n_endo=int(round(fa["patches"] / actin_patches.ACTIN_PER_PATCH)), n_scars=c3.BUD_SCARS)
+    import endo_stages as es
+    if es.ON:      # one site per late-coat site of endo_stages, at its depth (flat ones too: they carry coat)
+        late = es.read()                       # late sites, released vesicles, early sites (flat)
+        ves = late.stage == "vesicle"          # released vesicles: a flat site at the membrane + the vesicle at its depth
+        cell = c3.build(geo, seed=11, log=log, shapes=shapes,
+                        endo_spec=(late.depth.where(~ves, 0.0).tolist(), late.t.tolist(), late.ACT1.tolist(),
+                                   late.depth.where(ves, -1.0).tolist(), es.VES_R),
+                        n_scars=c3.BUD_SCARS)
+    else:
+        cell = c3.build(geo, seed=11, log=log, shapes=shapes, n_endo=int(round(fa["patches"] / actin_patches.ACTIN_PER_PATCH)), n_scars=c3.BUD_SCARS)
+    import endo_transit as etr
+    if es.ON and etr.ON:   # endocytic vesicles in transit to the Golgi, sampled by the transit simulation (2026-11-20)
+        cell, _ = etr.add(cell, es.RATE_PER_UM2 * geo["areas_um2"]["plasma_membrane"], nproc=C.NPROC, log=log)
     cell.to_json(f"{C.W3D}/geometry.json")
     log("prims", len(cell.PT), "pores", len(cell.pores))
     # Monte-Carlo volume check (4M points in the cell sphere)

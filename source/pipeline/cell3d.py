@@ -32,7 +32,9 @@ MEM_NAMES = ["PM", "ER", "NE", "VAC", "MITO_OM", "MITO_IM", "GOLGI", "PEROX", "L
 NMEM = 10
 # primitive types and classes
 T_SPHERE, T_CAPSULE, T_PILL, T_CERPATCH, T_SLOT, T_TORUS = range(6)
-C_VAC, C_LD, C_GOLGI, C_PEROX, C_OM, C_IM, C_CRISTA, C_CER, C_PMINV, C_SCAR = range(10)   # PMINV: PM invaginations (T_SLOT)
+C_VAC, C_LD, C_GOLGI, C_PEROX, C_OM, C_IM, C_CRISTA, C_CER, C_PMINV, C_SCAR, C_EVES = range(11)   # PMINV: PM invaginations (T_SLOT)
+# C_EVES (2026-11-20): endocytic vesicles after scission. Their membrane is plasma membrane (joins the M_PM field, so PM
+# proteins are packed on them by area) and their lumen counts as outside the cell, like the invaginations' lumen
 HALF = 2.0           # bilayer half thickness used for exclusion (as in the column model)
 PORE_R = 45.0        # pore-membrane radius at the NE midplane
 PERI_W = 34.0        # perinuclear space (ONM-INM midsurface distance)
@@ -281,6 +283,8 @@ def mem_sdfs(px, py, pz, G, pores, pidx, PT, PQ, PC, out):
             eis = min(eis, d)
         elif c == C_SCAR:
             scar = min(scar, d)
+        elif c == C_EVES:
+            out[M_PM] = min(out[M_PM], d)
     if scar < -out[M_OUTER] + SCAR_K:  # bud scars: raised rims on the outer surface only
         out[M_OUTER] = -smin(-out[M_OUTER], scar, SCAR_K)
     if eis < out[M_PM] + EIS_K:        # PM invaginations: smooth union of their lumen with the outside of the PM
@@ -403,6 +407,16 @@ class Cell:
         self.bc = np.array(d["bc"], np.float64).reshape(-1, 3)   # bounding spheres of prims
         self.br = np.array(d["br"], np.float64)
         self.npc_pos = np.array(d["npc_pos"], np.float64).reshape(-1, 3)
+
+    def add_spheres(self, centres, r, cls):
+        """a new Cell with spheres of class cls added (e.g. endocytic vesicles in transit, endo_transit.py)"""
+        d = dict(self.d)
+        PQ = list(np.asarray(d["PQ"], np.float64)); PT = list(d["PT"]); PC = list(d["PC"]); bc = list(np.asarray(d["bc"], np.float64)); br = list(d["br"])
+        for c in centres:
+            PT.append(T_SPHERE); PQ.extend([float(c[0]), float(c[1]), float(c[2]), float(r), 0.0, 0.0, 0.0, 0.0]); PC.append(cls)
+            bc.extend([float(c[0]), float(c[1]), float(c[2])]); br.append(float(r))
+        d.update(PT=[int(x) for x in PT], PQ=[float(x) for x in PQ], PC=[int(x) for x in PC], bc=[float(x) for x in bc], br=[float(x) for x in br])
+        return Cell(d, self.fields)
 
     def furrows(self):
         """prim indices of the eisosome furrows (T_SLOT with a long bottom)"""
@@ -560,10 +574,11 @@ VAC_OFFSET = 0.30               # vacuole cluster centre offset, opposite the nu
 VAC_GAP = (30.0, 60.0)          # nm between touching vacuole lobes (real lobes are pressed together)
 
 
-def build(geo, seed=11, log=print, shapes=None, n_endo=0, n_scars=0):
+def build(geo, seed=11, log=print, shapes=None, n_endo=0, n_scars=0, endo_spec=None):
     """shapes: cellshape.build() output (real cell outline, nucleus and vacuoles as distance fields); None: an
     analytic cell (sphere, ellipsoidal nucleus, vacuole lobes resampled from the segmented cells); n_endo: endocytic
-    invaginations (actin patch sites); n_scars: bud scars"""
+    invaginations (actin patch sites); n_scars: bud scars; endo_spec: (depths, ages, actin) per site (endo_stages; replaces
+    n_endo and the uniform depths)"""
     seed = _seed(seed); rng = np.random.default_rng(seed)
     V = geo["volumes_um3"]
     Rcell = geo["cell_radius_um"] * 1000.0
@@ -959,6 +974,11 @@ def build(geo, seed=11, log=print, shapes=None, n_endo=0, n_scars=0):
     log(f"eisosome furrows: {len(eis)}, length {np.mean([l for _, l in eis]):.0f} nm (mean), {EIS_DEPTH:.0f} nm deep")
     # ---- endocytic invaginations: same site rules, with room for the actin patch around them
     endo, tries = [], 0
+    if endo_spec is not None:
+        endo_d, endo_t, endo_a, endo_v = (list(map(float, x)) for x in endo_spec[:4]); n_endo = len(endo_d)
+        ves_r = float(endo_spec[4]); ves_list = []
+    else:
+        endo_d = endo_t = endo_a = None
     while len(endo) < n_endo and tries < 20000:
         tries += 1
         u = _rand_unit(rng2)
@@ -967,18 +987,27 @@ def build(geo, seed=11, log=print, shapes=None, n_endo=0, n_scars=0):
             continue
         if len(cap_u) and (np.arccos(np.clip(cap_u @ u, -1, 1)) < cap_a + 100.0 / rp).any():
             continue
-        if any(np.linalg.norm(u * rp - c) < 0.5 * l + 150.0 for c, l in eis) or any(np.linalg.norm(u * rp - c) < 300.0 for c in endo):
+        # sites without actin (early and flat late sites, endo_stages; 2026-11-19) need no room for a patch: closer spacing
+        # and no clearance test against the nucleus and vacuole (in ES8 those rules left 11 of 30 early sites unplaced)
+        big = endo_a is None or endo_a[len(endo)] >= 100.0
+        if any(np.linalg.norm(u * rp - c) < 0.5 * l + 150.0 for c, l in eis) or \
+                any(np.linalg.norm(u * rp - c) < (300.0 if big else 120.0) for c in endo):
             continue
         probe = u * (rp - np.array([100.0, 200.0, 300.0]))[:, None]
-        if (nuc_d(probe) < 40.0).any() or (vac_d(probe) < 40.0).any():
+        if big and ((nuc_d(probe) < 40.0).any() or (vac_d(probe) < 40.0).any()):
             continue
-        D = rng2.uniform(*ENDO_DEPTH)
+        D = endo_d[len(endo)] if endo_d is not None else rng2.uniform(*ENDO_DEPTH)
         bot = u * (rp - (D - ENDO_R)); t = np.cross(u, _rand_unit(rng2)); t /= np.linalg.norm(t)
         h = max(D - ENDO_R + 15.0, 0.0)                                 # shallow sites: a dimple of the tip sphere
         add(T_SLOT, [*bot, *(bot + ENDO_LEN * t), ENDO_R, h], C_PMINV, bot + 0.5 * h * u, 0.5 * abs(h) + ENDO_R + EIS_K)
+        if endo_d is not None and endo_v[len(endo)] >= 0:       # released vesicle below this (now flat) site
+            cv = u * (rp - HALF - ves_r - max(endo_v[len(endo)], 2.0))
+            add(T_SPHERE, [*cv, ves_r], C_EVES, cv, ves_r); occupied.append((cv, ves_r)); ves_list.append((len(endo), cv.tolist()))
         endo.append(u * rp)
     if n_endo:
-        log(f"endocytic invaginations: {len(endo)} of {n_endo}, tubes {2 * ENDO_R:.0f} nm wide, {ENDO_DEPTH[0]:.0f}-{ENDO_DEPTH[1]:.0f} nm deep")
+        log(f"endocytic invaginations: {len(endo)} of {n_endo}, tubes {2 * ENDO_R:.0f} nm wide, " +
+            (f"depths from the sites' ages (endo_stages): {sum(1 for x in endo_d[:len(endo)] if x > 10)} deeper than 10 nm"
+             if endo_d is not None else f"{ENDO_DEPTH[0]:.0f}-{ENDO_DEPTH[1]:.0f} nm deep"))
     # ---- bud scars: ring on the outer surface where the normal is close to radial and the rim stays inside the
     # enclosing sphere; the torus centre is lowered by the surface's sag under the ring (curved cell)
     scars, tries = [], 0
@@ -1013,4 +1042,6 @@ def build(geo, seed=11, log=print, shapes=None, n_endo=0, n_scars=0):
              consts=dict(HALF=HALF, PORE_R=PORE_R, PERI_W=PERI_W, IMS_W=IMS_W, MITO_R=MITO_R,
                          CER_GAP=CER_GAP, CER_LUMEN=CER_LUMEN, EIS_K=EIS_K, SCAR_K=SCAR_K),
              label_names=LABEL_NAMES, mem_names=MEM_NAMES)
+    if endo_d is not None:      # per placed site, in the order of the endocytic T_SLOT prims
+        d.update(endo_t=endo_t[:len(endo)], endo_actin=endo_a[:len(endo)], endo_ves=[[k, *c, ves_r] for k, c in ves_list])
     return Cell(d, fields)

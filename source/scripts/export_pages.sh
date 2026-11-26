@@ -69,6 +69,12 @@ How the model was built (data sources, assumptions, design decisions, validation
 is described in [MODEL.md](MODEL.md), which is also shown in the viewer under "Model details".
 
 The code that builds the model and the viewer source are in [source/](source/); see source/README.md for how to rebuild.
+
+## Licence
+
+The model, the viewer and the code are licensed under the Creative Commons Attribution-NonCommercial 4.0
+International licence (CC BY-NC 4.0; see [LICENSE](LICENSE)). Third-party data and structures (PDB, AlphaFold DB and
+the other sources) keep their own licences; MODEL.md section 12 lists them.
 EOF
 echo "exported to $OUT: $(du -sh . | cut -f1), $(find . -type f -not -path './.git/*' | wc -l | tr -d ' ') files;" \
      "largest $(find . -type f -not -path './.git/*' -exec ls -l {} + | sort -k5 -n | tail -1 | awk '{print $5, $9}')"
